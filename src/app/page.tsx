@@ -8,6 +8,7 @@ import {
   Bell,
   Check,
   Clock,
+  Loader2,
   Search,
   Send,
   Sparkles,
@@ -33,6 +34,28 @@ export default function HomePage() {
   const router = useRouter();
   const [searchInput, setSearchInput] = useState("");
   const [liveClock, setLiveClock] = useState("");
+  const [checkoutPlan, setCheckoutPlan] = useState<"pro" | "sprint" | null>(null);
+
+  async function startCheckout(plan: "pro" | "sprint") {
+    setCheckoutPlan(plan);
+    try {
+      const res = await fetch("/api/checkout", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ plan }),
+      });
+      const data = await res.json();
+      if (data.checkoutUrl) {
+        window.location.href = data.checkoutUrl;
+        return;
+      }
+      alert(data.error || "Unable to start checkout right now.");
+    } catch {
+      alert("Network error starting checkout.");
+    } finally {
+      setCheckoutPlan(null);
+    }
+  }
 
   useEffect(() => {
     const update = () => {
@@ -337,12 +360,20 @@ export default function HomePage() {
                     data
                   </li>
                 </ul>
-                <Link
-                  href="/radar?alert=1"
-                  className="mt-8 block w-full rounded-full bg-zinc-950 py-3 text-center text-sm font-medium text-white transition hover:bg-zinc-800"
+                <button
+                  type="button"
+                  disabled={checkoutPlan !== null}
+                  onClick={() => startCheckout("pro")}
+                  className="mt-8 flex w-full items-center justify-center gap-2 rounded-full bg-zinc-950 py-3 text-center text-sm font-medium text-white transition hover:bg-zinc-800 disabled:opacity-60 cursor-pointer"
                 >
-                  Lock $19/mo Founding Rate
-                </Link>
+                  {checkoutPlan === "pro" ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" /> Redirecting to Checkout...
+                    </>
+                  ) : (
+                    "Lock $19/mo Founding Rate"
+                  )}
+                </button>
               </div>
 
               {/* 60-Day Sprint Pass */}
@@ -374,12 +405,20 @@ export default function HomePage() {
                     startup requests
                   </li>
                 </ul>
-                <Link
-                  href="/radar?alert=1"
-                  className="mt-8 block w-full rounded-full border border-zinc-300 py-3 text-center text-sm font-medium text-zinc-900 transition hover:bg-zinc-50"
+                <button
+                  type="button"
+                  disabled={checkoutPlan !== null}
+                  onClick={() => startCheckout("sprint")}
+                  className="mt-8 flex w-full items-center justify-center gap-2 rounded-full border border-zinc-300 py-3 text-center text-sm font-medium text-zinc-900 transition hover:bg-zinc-50 disabled:opacity-60 cursor-pointer"
                 >
-                  Get 60-Day Sprint Pass
-                </Link>
+                  {checkoutPlan === "sprint" ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" /> Redirecting to Checkout...
+                    </>
+                  ) : (
+                    "Get 60-Day Sprint Pass"
+                  )}
+                </button>
               </div>
             </div>
           </div>

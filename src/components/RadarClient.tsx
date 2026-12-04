@@ -85,6 +85,7 @@ export function RadarClient() {
   const [refreshing, setRefreshing] = useState(false);
   const [selectedJob, setSelectedJob] = useState<JobOpportunity | null>(null);
   const [alertOpen, setAlertOpen] = useState(searchParams.get("alert") === "1");
+  const [upgradedBanner, setUpgradedBanner] = useState(searchParams.get("upgraded") === "1");
   const [liveClock, setLiveClock] = useState("");
   const abortRef = useRef<AbortController | null>(null);
 
@@ -200,6 +201,20 @@ export function RadarClient() {
   return (
     <div className="min-h-screen bg-zinc-50/50">
       <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6">
+        {upgradedBanner && (
+          <div className="mb-6 flex items-center justify-between rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
+            <span>
+              <strong>Welcome to Sente First-Mover Pro!</strong> Your 30-minute real-time alerts and
+              unlimited Direct Pitch access are now unlocked.
+            </span>
+            <button
+              onClick={() => setUpgradedBanner(false)}
+              className="rounded-full p-1 text-emerald-700 hover:bg-emerald-100"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        )}
         {/* Header + Live Clock */}
         <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
           <div>
