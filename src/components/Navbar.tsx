@@ -45,18 +45,34 @@ export function Navbar() {
 
         <div className="flex items-center gap-3">
           {!isRadar ? (
-            <Link
-              href="/radar"
-              className="inline-flex items-center gap-1.5 rounded-full bg-zinc-950 px-4 py-2 text-xs font-medium text-white shadow-sm transition hover:bg-zinc-800"
-            >
-              Open Live Radar
-              <ArrowRight className="h-3.5 w-3.5" />
-            </Link>
+            <>
+              <Link
+                href="/#pricing"
+                className="md:hidden text-xs font-medium text-zinc-700 hover:text-zinc-950 transition"
+              >
+                Pricing
+              </Link>
+              <Link
+                href="/radar"
+                className="inline-flex items-center gap-1.5 rounded-full bg-zinc-950 px-3.5 py-2 text-xs font-medium text-white shadow-sm transition hover:bg-zinc-800"
+              >
+                Open Live Radar
+                <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
+            </>
           ) : (
-            <span className="inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 font-mono text-[11px] font-medium text-emerald-700">
-              <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
-              Live · 200+ Portals
-            </span>
+            <div className="flex items-center gap-2.5">
+              <Link
+                href="/#pricing"
+                className="md:hidden text-xs font-medium text-zinc-700 hover:text-zinc-950 transition"
+              >
+                Pricing
+              </Link>
+              <span className="inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 font-mono text-[11px] font-medium text-emerald-700">
+                <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
+                Live · 200+ Portals
+              </span>
+            </div>
           )}
         </div>
       </div>
