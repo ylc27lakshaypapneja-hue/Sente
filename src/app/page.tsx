@@ -393,7 +393,20 @@ export default function HomePage() {
             <span>·</span>
             <span>Live across 200+ job portals &amp; startup career boards.</span>
           </div>
-          <span className="font-mono text-zinc-400">trysente.com</span>
+          <div className="flex flex-wrap items-center gap-5">
+            <Link href="/terms" className="hover:text-zinc-950 transition">
+              Terms
+            </Link>
+            <Link href="/privacy" className="hover:text-zinc-950 transition">
+              Privacy
+            </Link>
+            <Link href="/refund" className="hover:text-zinc-950 transition">
+              Refund Policy
+            </Link>
+            <a href="mailto:support@trysente.com" className="hover:text-zinc-950 transition">
+              support@trysente.com
+            </a>
+          </div>
         </div>
       </footer>
     </div>
