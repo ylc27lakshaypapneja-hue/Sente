@@ -1,0 +1,63 @@
+import { NextRequest, NextResponse } from "next/server";
+import { getAllLiveJobs } from "@/lib/ats";
+import { FUNDED_STARTUPS } from "@/lib/startups";
+
+export async function GET(req: NextRequest) {
+  try {
+    const { searchParams } = new URL(req.url);
+    const refresh = searchParams.get("refresh") === "1";
+    const stage = searchParams.get("stage") || "all";
+    const sector = searchParams.get("sector") || "all";
+    const workMode = searchParams.get("workMode") || "all";
+    const fn = searchParams.get("fn") || "all";
+    const h1bOnly = searchParams.get("h1b") === "1";
+    const freshOnly = searchParams.get("fresh") === "1";
+    const query = (searchParams.get("q") || "").trim().toLowerCase();
+    const limit = Math.min(200, Math.max(20, Number(searchParams.get("limit") || 60)));
+    const offset = Math.max(0, Number(searchParams.get("offset") || 0));
+
+    const { jobs, syncedAt } = await getAllLiveJobs(refresh);
+
+    const filtered = jobs.filter((job) => {
+      if (stage !== "all" && job.startup.stage !== stage) return false;
+      if (sector !== "all" && job.startup.sector !== sector) return false;
+      if (workMode !== "all" && job.workMode !== workMode) return false;
+      if (fn !== "all" && job.roleFunction !== fn) return false;
+      if (h1bOnly && !job.startup.h1bVerified) return false;
+      if (freshOnly && !job.isFresh24h) return false;
+      if (query) {
+        const haystack =
+          `${job.title} ${job.department} ${job.location} ${job.startup.name} ${job.startup.sector} ${job.startup.fundingAmount}`.toLowerCase();
+        if (!haystack.includes(query)) return false;
+      }
+      return true;
+    });
+
+    const fresh24hCount = jobs.filter((j) => j.isFresh24h).length;
+    const h1bCount = jobs.filter((j) => j.startup.h1bVerified).length;
+    const functionCounts: Record<string, number> = {};
+    for (const j of jobs) {
+      functionCounts[j.roleFunction] = (functionCounts[j.roleFunction] || 0) + 1;
+    }
+
+    return NextResponse.json({
+      jobs: filtered.slice(offset, offset + limit),
+      totalMatched: filtered.length,
+      hasMore: offset + limit < filtered.length,
+      functionCounts,
+      stats: {
+        totalLiveJobs: jobs.length,
+        startupsTracked: FUNDED_STARTUPS.length,
+        fresh24hCount,
+        h1bCount,
+      },
+      syncedAt,
+    });
+  } catch (err) {
+    console.error("Error in /api/jobs:", err);
+    return NextResponse.json(
+      { error: "Failed to fetch live ATS roles" },
+      { status: 500 }
+    );
+  }
+}
