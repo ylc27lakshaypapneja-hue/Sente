@@ -183,16 +183,18 @@ export function RadarClient() {
   }, [query]);
 
   const fetchJobs = useCallback(
-    async (forceRefresh = false, offset = 0) => {
+    async (forceRefresh = false, offset = 0, silent = false) => {
       if (abortRef.current) {
         abortRef.current.abort();
       }
       const controller = new AbortController();
       abortRef.current = controller;
 
-      if (offset > 0) setLoadingMore(true);
-      else if (forceRefresh) setRefreshing(true);
-      else setLoading(true);
+      if (!silent) {
+        if (offset > 0) setLoadingMore(true);
+        else if (forceRefresh) setRefreshing(true);
+        else setLoading(true);
+      }
 
       try {
         const params = new URLSearchParams();
@@ -252,11 +254,11 @@ export function RadarClient() {
     void fetchJobs(false);
   }, [fetchJobs]);
 
-  // Auto-refresh feed silently every 3 minutes to keep timings live
+  // Silently auto-refresh live feed every 30 seconds in the browser (runs 24/7 on Netlify)
   useEffect(() => {
     const id = setInterval(() => {
-      void fetchJobs(false);
-    }, 3 * 60 * 1000);
+      void fetchJobs(false, 0, true);
+    }, 30 * 1000);
     return () => clearInterval(id);
   }, [fetchJobs]);
 
@@ -501,8 +503,8 @@ export function RadarClient() {
           </span>
           {data?.syncedAt && (
             <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-zinc-500">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-              Last live sync: {new Date(data.syncedAt).toLocaleTimeString()}
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
+              Auto-refreshing every 30s · Last sync: {new Date(data.syncedAt).toLocaleTimeString()}
             </span>
           )}
         </div>
