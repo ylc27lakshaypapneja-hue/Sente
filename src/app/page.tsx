@@ -8,12 +8,14 @@ import {
   Bell,
   Check,
   Clock,
+  FileText,
   Loader2,
   Search,
   Send,
   Sparkles,
 } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
+import { ResumeMatcherModal } from "@/components/ResumeMatcherModal";
 
 const FLOATING_COMPANIES = [
   { name: "OpenAI", domain: "openai.com", pos: "top-14 left-[10%] -rotate-6" },
@@ -35,6 +37,7 @@ export default function HomePage() {
   const [searchInput, setSearchInput] = useState("");
   const [liveClock, setLiveClock] = useState("");
   const [checkoutPlan, setCheckoutPlan] = useState<"pro" | "sprint" | null>(null);
+  const [resumeOpen, setResumeOpen] = useState(false);
 
   async function startCheckout(plan: "pro" | "sprint") {
     setCheckoutPlan(plan);
@@ -77,6 +80,13 @@ export default function HomePage() {
     const cleaned = searchInput.trim();
     if (!cleaned) {
       router.push("/radar");
+      return;
+    }
+    if (/linkedin\.com/i.test(cleaned)) {
+      if (typeof window !== "undefined") {
+        localStorage.setItem("sente_linkedin", cleaned);
+      }
+      router.push("/radar?matched=1");
       return;
     }
     router.push(`/radar?q=${encodeURIComponent(cleaned)}`);
@@ -147,7 +157,7 @@ export default function HomePage() {
                 type="text"
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
-                placeholder="Search role or startup (e.g. Account Executive, PM, Chief of Staff, Growth)"
+                placeholder="Paste LinkedIn URL or search role (e.g. Account Executive, PM, Chief of Staff)"
                 className="w-full bg-transparent px-3 py-2.5 text-sm text-zinc-900 placeholder:text-zinc-400 focus:outline-none"
               />
               <button
@@ -159,10 +169,18 @@ export default function HomePage() {
               </button>
             </form>
 
-            {/* Quick filter shortcuts */}
+            {/* Drop Resume CTA + Quick filter shortcuts */}
             <div className="mt-4 flex flex-wrap items-center justify-center gap-2 text-xs text-zinc-500">
-              <span>Popular right now:</span>
-              {["Account Executive", "Product Manager", "Chief of Staff", "Growth", "Partnerships"].map((tag) => (
+              <button
+                type="button"
+                onClick={() => setResumeOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-full border border-zinc-300 bg-white px-3.5 py-1.5 font-medium text-zinc-900 shadow-2xs transition hover:border-zinc-950 hover:bg-zinc-950 hover:text-white cursor-pointer"
+              >
+                <FileText className="h-3.5 w-3.5" />
+                Drop your resume for instant matches
+              </button>
+              <span className="hidden sm:inline text-zinc-300">|</span>
+              {["Account Executive", "Product Manager", "Chief of Staff", "Growth"].map((tag) => (
                 <button
                   key={tag}
                   type="button"
@@ -448,6 +466,11 @@ export default function HomePage() {
           </div>
         </div>
       </footer>
+      <ResumeMatcherModal
+        open={resumeOpen}
+        onClose={() => setResumeOpen(false)}
+        onMatched={() => router.push("/radar?matched=1")}
+      />
     </div>
   );
 }

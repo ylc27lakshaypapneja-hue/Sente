@@ -6,6 +6,8 @@ import {
   Bell,
   Clock,
   ExternalLink,
+  FileText,
+  Lock,
   RefreshCw,
   Search,
   ShieldCheck,
@@ -15,8 +17,24 @@ import {
 } from "lucide-react";
 import { JobOpportunity, RoleFunction } from "@/lib/types";
 import { SECTORS, STAGES } from "@/lib/startups";
+import { getSupabaseBrowser } from "@/lib/supabase-browser";
 import { BackdoorDrawer } from "./BackdoorDrawer";
 import { AlertModal } from "./AlertModal";
+import { ResumeMatcherModal } from "./ResumeMatcherModal";
+import { AuthModal } from "./AuthModal";
+
+interface MatchedJob extends JobOpportunity {
+  matchScore: number;
+  matchReason: string;
+}
+
+interface MatchResponse {
+  detectedFunction: string;
+  detectedSkills: string[];
+  candidateYears: number | null;
+  totalEvaluated: number;
+  matches: MatchedJob[];
+}
 
 const ROLE_FUNCTIONS: RoleFunction[] = [
   "Sales & GTM",
@@ -86,19 +104,63 @@ export function RadarClient() {
   const [selectedJob, setSelectedJob] = useState<JobOpportunity | null>(null);
   const [alertOpen, setAlertOpen] = useState(searchParams.get("alert") === "1");
   const [upgradedBanner, setUpgradedBanner] = useState(searchParams.get("upgraded") === "1");
+  const [resumeOpen, setResumeOpen] = useState(false);
+  const [authOpen, setAuthOpen] = useState(false);
+  const [userEmail, setUserEmail] = useState<string | null>(null);
+  const [matchResult, setMatchResult] = useState<MatchResponse | null>(null);
+  const [matching, setMatching] = useState(false);
   const [liveClock, setLiveClock] = useState("");
   const abortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    const supabase = getSupabaseBrowser();
+    if (!supabase) return;
+    supabase.auth.getUser().then(({ data: u }) => setUserEmail(u.user?.email ?? null));
+    const { data: sub } = supabase.auth.onAuthStateChange((_ev, session) => {
+      setUserEmail(session?.user?.email ?? null);
+    });
+    return () => sub.subscription.unsubscribe();
+  }, []);
+
+  const runProfileMatch = useCallback(async (profileText: string, linkedinUrl: string) => {
+    if (!profileText && !linkedinUrl) return;
+    setMatching(true);
+    try {
+      const res = await fetch("/api/match", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ profileText, linkedinUrl }),
+      });
+      if (res.ok) {
+        const json = (await res.json()) as MatchResponse;
+        setMatchResult(json);
+      }
+    } finally {
+      setMatching(false);
+    }
+  }, []);
 
   // Sync URL query params cleanly on navigation from home page
   useEffect(() => {
     const qParam = searchParams.get("q") || "";
     const fnParam = searchParams.get("fn") || "all";
     const alertParam = searchParams.get("alert") === "1";
+    const matchedParam = searchParams.get("matched") === "1";
     setQuery(qParam);
     setDebouncedQuery(qParam);
     if (fnParam !== "all") setRoleFn(fnParam);
     if (alertParam) setAlertOpen(true);
-  }, [searchParams]);
+
+    if (matchedParam && typeof window !== "undefined") {
+      const savedProfile = localStorage.getItem("sente_profile_full") || localStorage.getItem("sente_bg") || "";
+      const savedLinkedin = localStorage.getItem("sente_linkedin") || "";
+      if (savedProfile || savedLinkedin) {
+        void runProfileMatch(savedProfile, savedLinkedin);
+      } else {
+        setResumeOpen(true);
+      }
+    }
+  }, [searchParams, runProfileMatch]);
 
   useEffect(() => {
     const tick = () => {
@@ -237,6 +299,13 @@ export function RadarClient() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              onClick={() => setResumeOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-full border border-emerald-300 bg-emerald-50 px-4 py-2 text-xs font-medium text-emerald-900 shadow-xs transition hover:bg-emerald-100"
+            >
+              <FileText className="h-3.5 w-3.5 text-emerald-700" />
+              {matchResult ? "Edit My Profile" : "Match My Resume"}
+            </button>
             <button
               onClick={() => fetchJobs(true)}
               disabled={refreshing}
@@ -438,9 +507,155 @@ export function RadarClient() {
           )}
         </div>
 
+        {/* Personalized Match Banner */}
+        {matching && (
+          <div className="mt-6 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 text-center text-xs text-emerald-900">
+            <RefreshCw className="mx-auto h-4 w-4 animate-spin text-emerald-700" />
+            <p className="mt-2 font-medium">Scoring 2,700+ live roles against your background...</p>
+          </div>
+        )}
+
+        {matchResult && !matching && (
+          <div className="mt-6 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 sm:p-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div className="inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold uppercase tracking-wider text-emerald-800">
+                  <Sparkles className="h-3.5 w-3.5" /> Personalized For Your Background
+                </div>
+                <p className="mt-1 text-sm text-zinc-900">
+                  Best-fit track: <strong>{matchResult.detectedFunction}</strong> · Found{" "}
+                  <strong>{matchResult.matches.length} top matches</strong> out of{" "}
+                  {matchResult.totalEvaluated.toLocaleString()} live roles.
+                </p>
+                {matchResult.detectedSkills.length > 0 && (
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {matchResult.detectedSkills.map((sk) => (
+                      <span
+                        key={sk}
+                        className="rounded-full border border-emerald-200 bg-white px-2.5 py-0.5 font-mono text-[11px] text-emerald-800"
+                      >
+                        {sk}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setMatchResult(null)}
+                className="rounded-full border border-zinc-300 bg-white px-3.5 py-1.5 text-xs font-medium text-zinc-700 hover:border-zinc-500 hover:text-zinc-950"
+              >
+                Show All 2,700+ Roles
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Jobs Feed */}
         <div className="mt-3 space-y-2.5">
-          {loading ? (
+          {matchResult ? (
+            <>
+              {(userEmail ? matchResult.matches : matchResult.matches.slice(0, 5)).map((job) => (
+                <div
+                  key={`match-${job.id}`}
+                  onClick={() => setSelectedJob(job)}
+                  className="group cursor-pointer rounded-2xl border border-emerald-200/80 bg-white p-4 sm:p-5 transition hover:border-zinc-900 hover:shadow-md hover:shadow-zinc-900/[0.04]"
+                >
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="rounded-full bg-zinc-950 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-white">
+                          {job.matchScore}% Match
+                        </span>
+                        <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-zinc-950">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={`https://www.google.com/s2/favicons?domain=${job.startup.domain}&sz=64`}
+                            alt={job.startup.name}
+                            className="h-4 w-4 rounded object-contain"
+                          />
+                          {job.startup.name}
+                        </span>
+                        <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 font-mono text-[11px] font-medium text-emerald-800">
+                          {job.startup.fundingAmount}
+                        </span>
+                        <span className="rounded-full bg-zinc-100 px-2.5 py-0.5 text-[11px] font-medium text-zinc-700">
+                          {job.roleFunction}
+                        </span>
+                      </div>
+
+                      <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                        <h3 className="text-base font-semibold text-zinc-900 group-hover:text-zinc-950">
+                          {job.title}
+                        </h3>
+                        {job.salaryRange && (
+                          <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-emerald-800">
+                            {job.salaryRange}
+                          </span>
+                        )}
+                        {job.experienceYears && (
+                          <span className="rounded-full border border-zinc-200 bg-zinc-100 px-2.5 py-0.5 font-mono text-[11px] font-medium text-zinc-700">
+                            {job.experienceYears}
+                          </span>
+                        )}
+                      </div>
+
+                      <p className="mt-1 text-xs font-medium text-emerald-700">
+                        Why you match: {job.matchReason}
+                      </p>
+
+                      <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-500">
+                        <span>{job.location}</span>
+                        <span>·</span>
+                        <span className="font-medium text-zinc-700">{job.workMode}</span>
+                        <span>·</span>
+                        <span className="inline-flex items-center gap-1 font-mono text-[11px] text-zinc-600">
+                          <Clock className="h-3 w-3 text-zinc-400" />
+                          {formatAddedAt(job.postedAt)} ({formatAge(job.hoursAgo)})
+                        </span>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSelectedJob(job);
+                      }}
+                      className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-zinc-950 px-4 py-2 text-xs font-medium text-white transition hover:bg-zinc-800"
+                    >
+                      <Sparkles className="h-3.5 w-3.5" />
+                      Direct Pitch
+                    </button>
+                  </div>
+                </div>
+              ))}
+
+              {/* Soft Login Gate after Top 5 Matches */}
+              {!userEmail && matchResult.matches.length > 5 && (
+                <div className="mt-4 rounded-2xl border-2 border-zinc-950 bg-white p-6 text-center shadow-lg">
+                  <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-full bg-zinc-100 text-zinc-900">
+                    <Lock className="h-4 w-4" />
+                  </div>
+                  <h3 className="mt-3 font-serif text-2xl text-zinc-950">
+                    Unlock {matchResult.matches.length - 5} more personalized matches
+                  </h3>
+                  <p className="mx-auto mt-1.5 max-w-md text-xs text-zinc-500">
+                    Sign in free with a 1-click email link to view all {matchResult.matches.length}{" "}
+                    matched roles, save your resume profile, and get 30-minute alerts when new
+                    matches drop.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setAuthOpen(true)}
+                    className="mt-4 inline-flex items-center gap-2 rounded-full bg-zinc-950 px-6 py-2.5 text-xs font-medium text-white transition hover:bg-zinc-800"
+                  >
+                    Sign In Free With Email →
+                  </button>
+                </div>
+              )}
+            </>
+          ) : loading ? (
             <div className="rounded-2xl border border-zinc-200 bg-white py-16 text-center text-sm text-zinc-500">
               <RefreshCw className="mx-auto h-5 w-5 animate-spin text-zinc-900" />
               <p className="mt-3">Syncing live roles across 200+ portals...</p>
@@ -590,6 +805,20 @@ export function RadarClient() {
           open={alertOpen}
           onClose={() => setAlertOpen(false)}
           activeFilters={{ stage, sector, workMode, h1bOnly, query }}
+        />
+
+        {/* Smart Resume / LinkedIn Matcher Modal */}
+        <ResumeMatcherModal
+          open={resumeOpen}
+          onClose={() => setResumeOpen(false)}
+          onMatched={(profileText, linkedinUrl) => void runProfileMatch(profileText, linkedinUrl)}
+        />
+
+        {/* 1-Click Supabase Magic Link Auth Modal */}
+        <AuthModal
+          open={authOpen}
+          onClose={() => setAuthOpen(false)}
+          title="Unlock all your personalized matches"
         />
       </div>
     </div>
