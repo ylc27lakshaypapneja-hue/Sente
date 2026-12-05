@@ -675,15 +675,65 @@ async function fetchStartupJobs(startup: StartupProfile): Promise<JobOpportunity
   }
 }
 
-export async function getAllLiveJobs(forceRefresh = false): Promise<{
+const SNAPSHOT_MAX_AGE_MS = 6 * 60 * 60 * 1000; // 6 hours max before falling back to live scrape
+
+async function fetchSnapshotJobs(bypassCdn = false): Promise<{
+  jobs: JobOpportunity[];
+  syncedAt: string;
+} | null> {
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  if (!supabaseUrl || process.env.RADAR_SKIP_SNAPSHOT === "1") {
+    return null;
+  }
+
+  try {
+    const base = supabaseUrl.replace(/\/+$/, "");
+    const url = `${base}/storage/v1/object/public/radar-cache/live-jobs.json${
+      bypassCdn ? `?t=${Date.now()}` : ""
+    }`;
+    const res = await fetch(url, {
+      cache: "no-store",
+      signal: AbortSignal.timeout(4000),
+    });
+    if (!res.ok) return null;
+
+    const payload = (await res.json()) as {
+      jobs?: JobOpportunity[];
+      syncedAt?: string;
+    };
+    if (!Array.isArray(payload.jobs) || payload.jobs.length === 0 || !payload.syncedAt) {
+      return null;
+    }
+
+    const ageMs = Date.now() - new Date(payload.syncedAt).getTime();
+    if (Number.isFinite(ageMs) && ageMs > SNAPSHOT_MAX_AGE_MS) {
+      return null;
+    }
+
+    // Recompute live age/freshness against current clock (O(n) cheap pass)
+    const jobs = payload.jobs
+      .map((j) => {
+        const hoursAgo = computeHoursAgo(j.postedAt);
+        return {
+          ...j,
+          hoursAgo,
+          isFresh24h: hoursAgo <= 24,
+        };
+      })
+      .filter((j) => j.hoursAgo <= MAX_ROLE_AGE_HOURS);
+
+    jobs.sort((a, b) => a.hoursAgo - b.hoursAgo);
+    return { jobs, syncedAt: payload.syncedAt };
+  } catch {
+    return null;
+  }
+}
+
+export async function scrapeAllLiveJobsFresh(): Promise<{
   jobs: JobOpportunity[];
   syncedAt: string;
 }> {
-  if (!forceRefresh && memoryCache && Date.now() < memoryCache.expiresAt) {
-    return { jobs: memoryCache.jobs, syncedAt: memoryCache.syncedAt };
-  }
-
-  // Fetch in parallel batches of 16 to avoid rate limiting across 45+ live ATS boards
+  // Fetch in parallel batches of 16 to avoid rate limiting across 48 live ATS boards
   const results: JobOpportunity[][] = [];
   const batchSize = 16;
   for (let i = 0; i < FUNDED_STARTUPS.length; i += batchSize) {
@@ -698,12 +748,34 @@ export async function getAllLiveJobs(forceRefresh = false): Promise<{
   // Sort globally by freshest first
   allJobs.sort((a, b) => a.hoursAgo - b.hoursAgo);
 
-  const syncedAt = new Date().toISOString();
+  return { jobs: allJobs, syncedAt: new Date().toISOString() };
+}
+
+export async function getAllLiveJobs(forceRefresh = false): Promise<{
+  jobs: JobOpportunity[];
+  syncedAt: string;
+}> {
+  if (!forceRefresh && memoryCache && Date.now() < memoryCache.expiresAt) {
+    return { jobs: memoryCache.jobs, syncedAt: memoryCache.syncedAt };
+  }
+
+  // Fast path: 1 single fetch from Supabase Storage snapshot (keeps Cloudflare Workers Free < 5ms CPU & 1 subrequest)
+  const snapshot = await fetchSnapshotJobs(forceRefresh);
+  if (snapshot) {
+    memoryCache = {
+      jobs: snapshot.jobs,
+      syncedAt: snapshot.syncedAt,
+      expiresAt: Date.now() + CACHE_TTL_MS,
+    };
+    return snapshot;
+  }
+
+  const fresh = await scrapeAllLiveJobsFresh();
   memoryCache = {
-    jobs: allJobs,
-    syncedAt,
+    jobs: fresh.jobs,
+    syncedAt: fresh.syncedAt,
     expiresAt: Date.now() + CACHE_TTL_MS,
   };
 
-  return { jobs: allJobs, syncedAt };
+  return fresh;
 }
