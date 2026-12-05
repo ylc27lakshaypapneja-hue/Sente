@@ -63,6 +63,8 @@ const ROLE_FUNCTIONS: RoleFunction[] = [
 
 type CareerLevelFilter = "all" | "entry" | "new-grad" | "intern";
 
+const FREE_FEED_PREVIEW_COUNT = 8;
+
 const CAREER_LEVEL_PILLS: Array<{ id: CareerLevelFilter; label: string }> = [
   { id: "all", label: "All Levels" },
   { id: "entry", label: "Entry & 0-2y" },
@@ -551,6 +553,22 @@ export function RadarClient() {
     }
     return base;
   }, [matchResult, userEmail, appliedOnly, hideApplied, appliedJobs]);
+
+  const isFeedGated =
+    !userEmail &&
+    (displayedJobs.length > FREE_FEED_PREVIEW_COUNT ||
+      (data?.totalMatched ?? 0) > FREE_FEED_PREVIEW_COUNT);
+  const visibleFeedJobs = isFeedGated
+    ? displayedJobs.slice(0, FREE_FEED_PREVIEW_COUNT)
+    : displayedJobs;
+  const teaserFeedJobs = isFeedGated
+    ? displayedJobs.slice(FREE_FEED_PREVIEW_COUNT, FREE_FEED_PREVIEW_COUNT + 3)
+    : [];
+  const totalFeedAvailable = Math.max(
+    data?.totalMatched ?? displayedJobs.length,
+    displayedJobs.length
+  );
+  const lockedFeedCount = Math.max(0, totalFeedAvailable - FREE_FEED_PREVIEW_COUNT);
 
   const totalLiveLabel = data?.stats.totalLiveJobs
     ? `${data.stats.totalLiveJobs.toLocaleString()} `
@@ -1213,7 +1231,7 @@ export function RadarClient() {
                     Unlock {matchResult.matches.length - 5} more personalized matches
                   </h3>
                   <p className="mx-auto mt-1.5 max-w-md text-xs text-zinc-500">
-                    Sign in free with a 1-click email link to view all {matchResult.matches.length}{" "}
+                    Sign in free with a 6-digit email code to view all {matchResult.matches.length}{" "}
                     matched roles, save your resume profile, and get 30-minute alerts when new
                     matches drop.
                   </p>
@@ -1245,7 +1263,7 @@ export function RadarClient() {
             </div>
           ) : displayedJobs.length > 0 ? (
             <>
-              {displayedJobs.map((job) => {
+              {visibleFeedJobs.map((job) => {
                 const isApplied = isJobApplied(appliedJobs, job.id);
                 return (
                   <JobCard
@@ -1261,7 +1279,77 @@ export function RadarClient() {
                   />
                 );
               })}
-              {data?.hasMore && (
+
+              {isFeedGated && (
+                <div className="relative mt-3 min-h-[340px]">
+                  {teaserFeedJobs.length > 0 && (
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none select-none space-y-3 blur-[4px] opacity-60"
+                    >
+                      {teaserFeedJobs.map((job) => (
+                        <JobCard
+                          key={`teaser-${job.id}`}
+                          job={job}
+                          applied={false}
+                          prompting={false}
+                          onSelect={() => {}}
+                          onSourceClick={() => {}}
+                          onConfirmApplied={() => {}}
+                          onDismissPrompt={() => {}}
+                          onUnmarkApplied={() => {}}
+                        />
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#FAF9F6]/20 via-[#FAF9F6]/80 to-[#FAF9F6]" />
+
+                  <div className="absolute inset-x-0 top-6 flex justify-center px-3 sm:top-10">
+                    <div className="w-full max-w-lg rounded-2xl border-2 border-zinc-950 bg-white p-6 text-center shadow-xl sm:p-7">
+                      <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-full bg-zinc-950 text-white">
+                        <Lock className="h-4 w-4" />
+                      </div>
+                      <p className="mt-3 text-[11px] font-semibold uppercase tracking-[0.14em] text-zinc-500">
+                        Free Account Required
+                      </p>
+                      <h3 className="mt-1.5 font-serif text-2xl tracking-tight text-zinc-950 sm:text-3xl">
+                        Want to see{" "}
+                        {lockedFeedCount > 0
+                          ? `${lockedFeedCount.toLocaleString()} more`
+                          : "all"}{" "}
+                        live openings?
+                      </h3>
+                      <p className="mx-auto mt-2 max-w-md text-xs leading-relaxed text-zinc-600">
+                        Sign up free in 10 seconds with a 6-digit email code to unlock every role
+                        across freshly funded US startups, track applications, and set 30-min
+                        alerts.
+                      </p>
+                      <div className="mt-5 flex flex-col items-center justify-center gap-2 sm:flex-row">
+                        <button
+                          type="button"
+                          onClick={() => setAuthOpen(true)}
+                          className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-zinc-950 px-6 py-2.5 text-xs font-semibold text-white transition hover:bg-zinc-800 sm:w-auto"
+                        >
+                          Sign Up Free to See All Openings →
+                        </button>
+                      </div>
+                      <p className="mt-2.5 text-[11px] text-zinc-400">
+                        No credit card required · Already have an account?{" "}
+                        <button
+                          type="button"
+                          onClick={() => setAuthOpen(true)}
+                          className="font-medium text-zinc-700 underline underline-offset-2 hover:text-zinc-950"
+                        >
+                          Log in
+                        </button>
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {!isFeedGated && data?.hasMore && (
                 <div className="pt-4 text-center">
                   <button
                     type="button"
