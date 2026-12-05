@@ -199,18 +199,47 @@ export async function POST(req: NextRequest) {
     const prefersRemote = /\bremote\b/i.test(lower);
     const needsH1b = /\b(h1b|h-1b|opt|f1|f-1|visa|sponsorship)\b/i.test(lower);
 
-    // 2. Score all live non-engineering jobs
+    // 2. Score all live non-engineering jobs (prioritize exact title & primary function strongly)
     const { jobs } = await getAllLiveJobs(false);
 
+    // Extract explicit target role phrases from candidate profile
+    const rolePhrases = [
+      "product manager",
+      "product marketing",
+      "product designer",
+      "account executive",
+      "sales development",
+      "chief of staff",
+      "customer success",
+      "business development",
+      "growth marketing",
+      "demand gen",
+      "partnerships",
+      "revops",
+      "bizops",
+      "operations",
+      "recruiter",
+      "counsel",
+      "finance",
+    ].filter((phrase) => lower.includes(phrase));
+
     const scored: MatchedJob[] = jobs.map((job) => {
-      let score = 58;
+      let score = 45;
       const reasons: string[] = [];
+      const titleLower = job.title.toLowerCase();
+
+      // Strong boost for exact role title match
+      const exactTitleHit = rolePhrases.find((p) => titleLower.includes(p));
+      if (exactTitleHit) {
+        score += 32;
+        reasons.push(`Direct "${exactTitleHit}" title match`);
+      }
 
       if (primaryFn && job.roleFunction === primaryFn) {
-        score += 22;
-        reasons.push(`${primaryFn} fit`);
+        score += 24;
+        if (!exactTitleHit) reasons.push(`${primaryFn} fit`);
       } else if (secondaryFn && job.roleFunction === secondaryFn) {
-        score += 12;
+        score += 10;
         reasons.push(`${secondaryFn} adjacent`);
       }
 
@@ -226,8 +255,8 @@ export async function POST(req: NextRequest) {
         }
       }
       if (kwOverlap > 0) {
-        score += Math.min(14, kwOverlap * 4);
-        if (hitLabels.length > 0) {
+        score += Math.min(12, kwOverlap * 3);
+        if (hitLabels.length > 0 && reasons.length < 2) {
           reasons.push(`Matches ${hitLabels.join(" & ")}`);
         }
       }
@@ -250,13 +279,10 @@ export async function POST(req: NextRequest) {
         reasons.push("H-1B sponsor");
       }
       if (job.isFresh24h) {
-        score += 3;
-      }
-      if (job.salaryRange) {
         score += 2;
       }
 
-      const clamped = Math.min(98, Math.max(62, score));
+      const clamped = Math.min(98, Math.max(50, score));
       return {
         ...job,
         matchScore: clamped,
@@ -267,12 +293,17 @@ export async function POST(req: NextRequest) {
       };
     });
 
-    scored.sort((a, b) => b.matchScore - a.matchScore || a.hoursAgo - b.hoursAgo);
+    // If we detected a primary function, keep strong matches only
+    const strongPool = primaryFn
+      ? scored.filter((j) => j.matchScore >= 65)
+      : scored;
+    const pool = strongPool.length >= 10 ? strongPool : scored;
+    pool.sort((a, b) => b.matchScore - a.matchScore || a.hoursAgo - b.hoursAgo);
 
     // Keep top 40 diverse matches (max 4 per startup so one company doesn't dominate)
     const perCompany = new Map<string, number>();
     const topMatches: MatchedJob[] = [];
-    for (const item of scored) {
+    for (const item of pool) {
       const cnt = perCompany.get(item.startup.slug) || 0;
       if (cnt >= 4) continue;
       perCompany.set(item.startup.slug, cnt + 1);

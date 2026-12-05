@@ -48,7 +48,7 @@ export async function POST(req: NextRequest) {
       process.env.OTP_FROM_EMAIL?.trim() || "Sente <login@mail.trysente.com>";
     const html = `
       <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;max-width:460px;margin:0 auto;padding:24px;color:#09090b;">
-        <div style="font-size:18px;font-weight:600;margin-bottom:12px;">先 Sente</div>
+        <div style="font-size:18px;font-weight:600;margin-bottom:12px;">Sente</div>
         <h2 style="font-size:20px;font-weight:600;margin:0 0 8px;">Your 6-digit sign-in code</h2>
         <p style="font-size:14px;color:#52525b;margin:0 0 20px;">Enter this code on <strong>trysente.com</strong> to sign in instantly on your current device:</p>
         <div style="background:#f4f4f5;border:1px solid #e4e4e7;border-radius:12px;padding:18px;text-align:center;font-family:monospace;font-size:32px;font-weight:700;letter-spacing:8px;color:#09090b;">

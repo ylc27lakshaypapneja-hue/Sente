@@ -53,18 +53,10 @@ export function Navbar() {
     <>
       <header className="sticky top-0 z-40 border-b border-zinc-200/70 bg-white/80 backdrop-blur-md">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
-          <Link href="/" className="flex items-center gap-2.5 group">
-            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-zinc-950 text-white font-serif text-base shadow-sm transition group-hover:scale-105">
-              先
-            </div>
-            <div className="flex items-baseline gap-2">
-              <span className="font-serif text-2xl tracking-tight text-zinc-950">
-                Sente
-              </span>
-              <span className="hidden sm:inline font-mono text-[11px] text-zinc-400">
-                trysente.com
-              </span>
-            </div>
+          <Link href="/" className="flex items-center group">
+            <span className="font-serif text-2xl tracking-tight text-zinc-950 transition group-hover:opacity-80">
+              Sente
+            </span>
           </Link>
 
           <nav className="hidden md:flex items-center gap-8 text-sm text-zinc-600">

@@ -110,7 +110,8 @@ export function RadarClient() {
   const [matchResult, setMatchResult] = useState<MatchResponse | null>(null);
   const [matching, setMatching] = useState(false);
   const [liveClock, setLiveClock] = useState("");
-  const abortRef = useRef<AbortController | null>(null);
+  const [fetchError, setFetchError] = useState<string | null>(null);
+  const requestIdRef = useRef(0);
 
   useEffect(() => {
     const supabase = getSupabaseBrowser();
@@ -195,17 +196,14 @@ export function RadarClient() {
 
   const fetchJobs = useCallback(
     async (forceRefresh = false, offset = 0, silent = false) => {
-      if (abortRef.current) {
-        abortRef.current.abort();
-      }
-      const controller = new AbortController();
-      abortRef.current = controller;
+      const reqId = ++requestIdRef.current;
 
       if (!silent) {
         if (offset > 0) setLoadingMore(true);
         else if (forceRefresh) setRefreshing(true);
         else setLoading(true);
       }
+      setFetchError(null);
 
       try {
         const params = new URLSearchParams();
@@ -220,18 +218,24 @@ export function RadarClient() {
         params.set("limit", "60");
         params.set("offset", String(offset));
 
-        const res = await fetch(`/api/jobs?${params.toString()}`, {
-          signal: controller.signal,
-        });
-        if (res.ok) {
-          const json = (await res.json()) as JobsResponse;
-          setData(json);
-          setJobsList((prev) => (offset > 0 ? [...prev, ...json.jobs] : json.jobs));
+        const res = await fetch(`/api/jobs?${params.toString()}`);
+        if (reqId !== requestIdRef.current) return;
+
+        if (!res.ok) {
+          setFetchError("Live feed took a moment to respond. Click Retry.");
+          return;
         }
-      } catch (err) {
-        if ((err as Error)?.name === "AbortError") return;
+        const json = (await res.json()) as JobsResponse;
+        if (reqId !== requestIdRef.current) return;
+
+        setData(json);
+        setJobsList((prev) => (offset > 0 ? [...prev, ...json.jobs] : json.jobs));
+      } catch {
+        if (reqId === requestIdRef.current) {
+          setFetchError("Connection interrupted while loading live roles. Click Retry.");
+        }
       } finally {
-        if (!controller.signal.aborted) {
+        if (reqId === requestIdRef.current) {
           setLoading(false);
           setLoadingMore(false);
           setRefreshing(false);
@@ -668,6 +672,16 @@ export function RadarClient() {
                 </div>
               )}
             </>
+          ) : fetchError ? (
+            <div className="rounded-2xl border border-rose-200 bg-white py-14 text-center">
+              <p className="text-sm font-medium text-zinc-800">{fetchError}</p>
+              <button
+                onClick={() => fetchJobs(false, 0)}
+                className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-zinc-950 px-5 py-2 text-xs font-medium text-white hover:bg-zinc-800"
+              >
+                <RefreshCw className="h-3.5 w-3.5" /> Retry Live Feed
+              </button>
+            </div>
           ) : loading ? (
             <div className="rounded-2xl border border-zinc-200 bg-white py-16 text-center text-sm text-zinc-500">
               <RefreshCw className="mx-auto h-5 w-5 animate-spin text-zinc-900" />
