@@ -62,7 +62,7 @@ const ROLE_FUNCTIONS: RoleFunction[] = [
 
 type CareerLevelFilter = "all" | "entry" | "new-grad" | "intern";
 
-const FREE_FEED_PREVIEW_COUNT = 8;
+const FREE_FEED_PREVIEW_COUNT = 5;
 
 const CAREER_LEVEL_PILLS: Array<{ id: CareerLevelFilter; label: string }> = [
   { id: "all", label: "All Levels" },
@@ -192,6 +192,7 @@ export function RadarClient() {
   const [upgradedBanner, setUpgradedBanner] = useState(() => searchParams.get("upgraded") === "1");
   const [resumeOpen, setResumeOpen] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
+  const [authReady, setAuthReady] = useState(false);
   const [userEmail, setUserEmail] = useState<string | null>(null);
   const [userPlan, setUserPlan] = useState<"free" | "pro" | "sprint">("free");
   const [checkoutPlan, setCheckoutPlan] = useState<"pro" | "sprint" | null>(null);
@@ -201,6 +202,8 @@ export function RadarClient() {
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [promptingJobId, setPromptingJobId] = useState<string | null>(null);
   const requestIdRef = useRef(0);
+  const scrollGateRef = useRef<HTMLDivElement | null>(null);
+  const scrollPromptTriggeredRef = useRef(false);
 
   const appliedJobs = useSyncExternalStore(
     subscribeAppliedJobs,
@@ -235,27 +238,36 @@ export function RadarClient() {
 
   useEffect(() => {
     const supabase = getSupabaseBrowser();
-    if (!supabase) return;
-    supabase.auth.getUser().then(({ data: u }) => {
-      setUserEmail(u.user?.email ?? null);
-      const metaPlan = String(u.user?.user_metadata?.plan || "").toLowerCase();
-      if (metaPlan === "pro" || metaPlan === "sprint") {
-        setUserPlan(metaPlan);
-      } else {
-        setUserPlan("free");
-      }
-      if (
-        u.user &&
-        searchParams.get("upgraded") === "1" &&
-        searchParams.get("status") !== "failed"
-      ) {
-        const plan = searchParams.get("plan") === "sprint" ? "sprint" : "pro";
-        setUserPlan(plan);
-        void supabase.auth.updateUser({ data: { plan } });
-      }
-    });
+    if (!supabase) {
+      const t = setTimeout(() => setAuthReady(true), 0);
+      return () => clearTimeout(t);
+    }
+    supabase.auth
+      .getUser()
+      .then(({ data: u }) => {
+        setUserEmail(u.user?.email ?? null);
+        const metaPlan = String(u.user?.user_metadata?.plan || "").toLowerCase();
+        if (metaPlan === "pro" || metaPlan === "sprint") {
+          setUserPlan(metaPlan);
+        } else {
+          setUserPlan("free");
+        }
+        if (
+          u.user &&
+          searchParams.get("upgraded") === "1" &&
+          searchParams.get("status") !== "failed"
+        ) {
+          const plan = searchParams.get("plan") === "sprint" ? "sprint" : "pro";
+          setUserPlan(plan);
+          void supabase.auth.updateUser({ data: { plan } });
+        }
+      })
+      .finally(() => {
+        setAuthReady(true);
+      });
     const { data: sub } = supabase.auth.onAuthStateChange((_ev, session) => {
       setUserEmail(session?.user?.email ?? null);
+      setAuthReady(true);
       const metaPlan = String(session?.user?.user_metadata?.plan || "").toLowerCase();
       if (metaPlan === "pro" || metaPlan === "sprint") {
         setUserPlan(metaPlan);
@@ -563,6 +575,48 @@ export function RadarClient() {
     displayedJobs.length
   );
   const lockedFeedCount = Math.max(0, totalFeedAvailable - FREE_FEED_PREVIEW_COUNT);
+
+  // Auto-open the mandatory Sign In modal once the user scrolls down to the locked feed gate
+  useEffect(() => {
+    if (!authReady || userEmail || !isFeedGated || loading || appliedOnly || matchResult) {
+      return;
+    }
+    const target = scrollGateRef.current;
+    if (!target || typeof IntersectionObserver === "undefined") return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (
+          entry?.isIntersecting &&
+          window.scrollY > 120 &&
+          !scrollPromptTriggeredRef.current &&
+          !authOpen &&
+          !selectedJob &&
+          !resumeOpen &&
+          !alertOpen
+        ) {
+          scrollPromptTriggeredRef.current = true;
+          setAuthOpen(true);
+        }
+      },
+      { threshold: 0.25 }
+    );
+
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [
+    authReady,
+    userEmail,
+    isFeedGated,
+    loading,
+    appliedOnly,
+    matchResult,
+    authOpen,
+    selectedJob,
+    resumeOpen,
+    alertOpen,
+  ]);
 
   const totalLiveLabel = data?.stats.totalLiveJobs
     ? `${data.stats.totalLiveJobs.toLocaleString()} `
@@ -1250,7 +1304,11 @@ export function RadarClient() {
               })}
 
               {isFeedGated && (
-                <div className="relative mt-3 min-h-[340px]">
+                <div
+                  ref={scrollGateRef}
+                  onClick={() => setAuthOpen(true)}
+                  className="relative mt-3 min-h-[340px] cursor-pointer"
+                >
                   {teaserFeedJobs.length > 0 && (
                     <div
                       aria-hidden="true"
@@ -1385,11 +1443,22 @@ export function RadarClient() {
           onMatched={(profileText, linkedinUrl) => void runProfileMatch(profileText, linkedinUrl)}
         />
 
-        {/* 1-Click Supabase Magic Link Auth Modal */}
+        {/* 6-Digit Email OTP Auth Modal */}
         <AuthModal
           open={authOpen}
           onClose={() => setAuthOpen(false)}
-          title="Unlock all your personalized matches"
+          title={
+            matchResult
+              ? "Unlock all your personalized matches"
+              : "Sign in to see all live openings"
+          }
+          subtitle={
+            matchResult
+              ? "Enter your email to get a 6-digit code and view every matched role."
+              : `Create a free account with a 6-digit email code to unlock ${
+                  lockedFeedCount > 0 ? `${lockedFeedCount.toLocaleString()} more` : "all"
+                } live roles at freshly funded US startups.`
+          }
         />
       </div>
     </div>
