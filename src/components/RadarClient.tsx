@@ -254,11 +254,11 @@ export function RadarClient() {
     void fetchJobs(false);
   }, [fetchJobs]);
 
-  // Silently auto-refresh live feed every 30 seconds in the browser (runs 24/7 on Netlify)
+  // Silently auto-refresh live feed every 5 minutes (backed by 5-min Edge CDN cache)
   useEffect(() => {
     const id = setInterval(() => {
       void fetchJobs(false, 0, true);
-    }, 30 * 1000);
+    }, 5 * 60 * 1000);
     return () => clearInterval(id);
   }, [fetchJobs]);
 
@@ -504,7 +504,7 @@ export function RadarClient() {
           {data?.syncedAt && (
             <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-zinc-500">
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
-              Auto-refreshing every 30s · Last sync: {new Date(data.syncedAt).toLocaleTimeString()}
+              Auto-refreshing every 5m · Last sync: {new Date(data.syncedAt).toLocaleTimeString()}
             </span>
           )}
         </div>

@@ -40,7 +40,7 @@ export async function GET(req: NextRequest) {
       functionCounts[j.roleFunction] = (functionCounts[j.roleFunction] || 0) + 1;
     }
 
-    return NextResponse.json({
+    const response = NextResponse.json({
       jobs: filtered.slice(offset, offset + limit),
       totalMatched: filtered.length,
       hasMore: offset + limit < filtered.length,
@@ -53,6 +53,18 @@ export async function GET(req: NextRequest) {
       },
       syncedAt,
     });
+
+    // Serve from Netlify Edge CDN for 5 minutes (cuts serverless function credit burn by ~95%)
+    if (!refresh) {
+      response.headers.set(
+        "Cache-Control",
+        "public, s-maxage=300, stale-while-revalidate=600"
+      );
+    } else {
+      response.headers.set("Cache-Control", "no-store");
+    }
+
+    return response;
   } catch (err) {
     console.error("Error in /api/jobs:", err);
     return NextResponse.json(
