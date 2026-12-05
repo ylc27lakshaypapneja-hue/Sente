@@ -69,8 +69,8 @@ export default function TermsPage() {
             <h2 className="text-base font-semibold text-zinc-950">6. Contact</h2>
             <p className="mt-2">
               Questions about these Terms? Email us at{" "}
-              <a href="mailto:support@trysente.com" className="font-medium text-zinc-950 underline">
-                support@trysente.com
+              <a href="mailto:lakshay@trysente.com" className="font-medium text-zinc-950 underline">
+                lakshay@trysente.com
               </a>
               .
             </p>

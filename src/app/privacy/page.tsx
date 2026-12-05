@@ -53,8 +53,8 @@ export default function PrivacyPage() {
             <p className="mt-2">
               You can delete your alert watchers directly in the app at any time, or request full
               deletion of your account and data by emailing{" "}
-              <a href="mailto:support@trysente.com" className="font-medium text-zinc-950 underline">
-                support@trysente.com
+              <a href="mailto:lakshay@trysente.com" className="font-medium text-zinc-950 underline">
+                lakshay@trysente.com
               </a>
               . We honor all deletion requests within 7 business days.
             </p>

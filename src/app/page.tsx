@@ -460,8 +460,8 @@ export default function HomePage() {
             <Link href="/refund" className="hover:text-zinc-950 transition">
               Refund Policy
             </Link>
-            <a href="mailto:support@trysente.com" className="hover:text-zinc-950 transition">
-              support@trysente.com
+            <a href="mailto:lakshay@trysente.com" className="hover:text-zinc-950 transition">
+              lakshay@trysente.com
             </a>
           </div>
         </div>

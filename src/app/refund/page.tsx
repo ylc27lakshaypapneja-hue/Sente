@@ -40,8 +40,8 @@ export default function RefundPage() {
             <h2 className="text-base font-semibold text-zinc-950">3. How to Request a Refund</h2>
             <p className="mt-2">
               Email{" "}
-              <a href="mailto:support@trysente.com" className="font-medium text-zinc-950 underline">
-                support@trysente.com
+              <a href="mailto:lakshay@trysente.com" className="font-medium text-zinc-950 underline">
+                lakshay@trysente.com
               </a>{" "}
               with the email address used at checkout and your order/receipt ID. Approved refunds
               are processed through <strong>Dodo Payments</strong> back to your original payment

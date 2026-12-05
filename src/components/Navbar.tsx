@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ArrowRight, Crown, LogOut, User } from "lucide-react";
+import { ArrowRight, Crown, LogOut } from "lucide-react";
 import { getSupabaseBrowser } from "@/lib/supabase-browser";
 import { AuthModal } from "./AuthModal";
 
@@ -13,6 +13,7 @@ export function Navbar() {
   const pathname = usePathname();
   const isRadar = pathname?.startsWith("/radar");
   const [userEmail, setUserEmail] = useState<string | null>(null);
+  const [userName, setUserName] = useState<string | null>(null);
   const [userPlan, setUserPlan] = useState<UserPlan>("free");
   const [authOpen, setAuthOpen] = useState(false);
 
@@ -22,6 +23,11 @@ export function Navbar() {
 
     function syncUser(user: { email?: string; user_metadata?: Record<string, unknown> } | null) {
       setUserEmail(user?.email ?? null);
+      const rawName = String(user?.user_metadata?.full_name || "").trim();
+      const fallbackName = user?.email ? user.email.split("@")[0] : null;
+      const display = rawName || fallbackName;
+      setUserName(display ? display.charAt(0).toUpperCase() + display.slice(1) : null);
+
       const metaPlan = String(user?.user_metadata?.plan || "").toLowerCase();
       if (metaPlan === "pro" || metaPlan === "sprint") {
         setUserPlan(metaPlan);
@@ -46,6 +52,7 @@ export function Navbar() {
     if (!supabase) return;
     await supabase.auth.signOut();
     setUserEmail(null);
+    setUserName(null);
     setUserPlan("free");
   }
 
@@ -86,9 +93,13 @@ export function Navbar() {
             </Link>
 
             {userEmail ? (
-              <div className="inline-flex items-center gap-1.5 rounded-full border border-zinc-200 bg-zinc-50 px-3 py-1.5 text-xs text-zinc-700">
-                <User className="h-3.5 w-3.5 text-zinc-500" />
-                <span className="hidden sm:inline max-w-[120px] truncate">{userEmail}</span>
+              <div className="inline-flex items-center gap-2 rounded-full border border-zinc-200 bg-zinc-50 py-1 pl-1.5 pr-3 text-xs text-zinc-800">
+                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-zinc-950 font-serif text-xs text-white">
+                  {(userName || "S").charAt(0).toUpperCase()}
+                </span>
+                <span className="max-w-[110px] truncate font-medium text-zinc-900">
+                  {userName || "Member"}
+                </span>
                 {userPlan === "free" ? (
                   <Link
                     href="/#pricing"
