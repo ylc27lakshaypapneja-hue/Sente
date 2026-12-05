@@ -14,50 +14,128 @@ interface AuthModalProps {
 export function AuthModal({
   open,
   onClose,
-  title = "Unlock Sente",
-  subtitle = "Create a free account in 5 seconds—instantly unlock all personalized matches, save your resume profile, and set 30-min alerts.",
+  title = "Sign in to Sente",
+  subtitle = "Get a 6-digit code in your email—works across phone & PC and signs you in right here on this tab.",
 }: AuthModalProps) {
-  const [mode, setMode] = useState<"signup" | "signin">("signup");
+  const [tab, setTab] = useState<"otp" | "password">("otp");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [otpCode, setOtpCode] = useState("");
+  const [challengeToken, setChallengeToken] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [done, setDone] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   if (!open) return null;
 
-  async function handleSubmit(e: React.FormEvent) {
+  async function handleSendOtp(e: React.FormEvent) {
+    e.preventDefault();
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/auth/otp/send", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: email.trim() }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "Could not send 6-digit code.");
+      } else {
+        setChallengeToken(data.challengeToken);
+      }
+    } catch {
+      setError("Network error sending code.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleVerifyOtp(e: React.FormEvent) {
+    e.preventDefault();
+    if (!challengeToken) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/auth/otp/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: email.trim(),
+          code: otpCode.trim(),
+          challengeToken,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.tokenHash) {
+        setError(data.error || "Invalid 6-digit code.");
+        return;
+      }
+
+      const supabase = getSupabaseBrowser();
+      if (!supabase) {
+        setError("Authentication client not configured.");
+        return;
+      }
+
+      const { error: verifyErr } = await supabase.auth.verifyOtp({
+        token_hash: data.tokenHash,
+        type: "magiclink",
+      });
+
+      if (verifyErr) {
+        setError(verifyErr.message || "Could not complete sign-in.");
+        return;
+      }
+
+      setDone(true);
+      setTimeout(() => {
+        setDone(false);
+        setOtpCode("");
+        setChallengeToken(null);
+        onClose();
+      }, 700);
+    } catch {
+      setError("Network error verifying code.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handlePasswordSignIn(e: React.FormEvent) {
     e.preventDefault();
     setLoading(true);
     setError(null);
     try {
       const supabase = getSupabaseBrowser();
       if (!supabase) {
-        setError("Authentication is not configured.");
+        setError("Authentication not configured.");
         return;
       }
-
-      if (mode === "signup") {
-        const res = await fetch("/api/auth/signup", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ email: email.trim(), password }),
-        });
-        const data = await res.json();
-        if (!res.ok) {
-          setError(data.error || "Could not create account.");
-          return;
-        }
-      }
-
+      // Try sign in first; if not found, auto-create and sign in
       const { error: signInErr } = await supabase.auth.signInWithPassword({
         email: email.trim(),
         password,
       });
 
       if (signInErr) {
-        setError(signInErr.message || "Invalid email or password.");
-        return;
+        const res = await fetch("/api/auth/signup", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email: email.trim(), password }),
+        });
+        if (!res.ok) {
+          setError(signInErr.message || "Invalid email or password.");
+          return;
+        }
+        const retry = await supabase.auth.signInWithPassword({
+          email: email.trim(),
+          password,
+        });
+        if (retry.error) {
+          setError(retry.error.message);
+          return;
+        }
       }
 
       setDone(true);
@@ -79,11 +157,9 @@ export function AuthModal({
         <div className="flex items-start justify-between">
           <div>
             <div className="inline-flex items-center gap-1.5 font-mono text-[11px] font-medium text-emerald-700">
-              <Sparkles className="h-3.5 w-3.5" /> INSTANT FREE ACCESS
+              <Sparkles className="h-3.5 w-3.5" /> INSTANT SIGN-IN
             </div>
-            <h2 className="mt-1 font-serif text-2xl text-zinc-950">
-              {mode === "signup" ? title : "Welcome back to Sente"}
-            </h2>
+            <h2 className="mt-1 font-serif text-2xl text-zinc-950">{title}</h2>
             <p className="mt-1 text-xs leading-relaxed text-zinc-500">{subtitle}</p>
           </div>
           <button
@@ -99,26 +175,26 @@ export function AuthModal({
           <button
             type="button"
             onClick={() => {
-              setMode("signup");
+              setTab("otp");
               setError(null);
             }}
             className={`rounded-full py-1.5 transition ${
-              mode === "signup" ? "bg-zinc-950 text-white" : "text-zinc-600 hover:text-zinc-950"
+              tab === "otp" ? "bg-zinc-950 text-white" : "text-zinc-600 hover:text-zinc-950"
             }`}
           >
-            Create Account
+            6-Digit Email Code
           </button>
           <button
             type="button"
             onClick={() => {
-              setMode("signin");
+              setTab("password");
               setError(null);
             }}
             className={`rounded-full py-1.5 transition ${
-              mode === "signin" ? "bg-zinc-950 text-white" : "text-zinc-600 hover:text-zinc-950"
+              tab === "password" ? "bg-zinc-950 text-white" : "text-zinc-600 hover:text-zinc-950"
             }`}
           >
-            Sign In
+            Email + Password
           </button>
         </div>
 
@@ -129,11 +205,109 @@ export function AuthModal({
               You&apos;re signed in!
             </h3>
             <p className="mt-1 text-xs text-emerald-800">
-              Unlocking your personalized matches right now...
+              Unlocking your full personalized matches now...
             </p>
           </div>
+        ) : tab === "otp" && challengeToken ? (
+          <form onSubmit={handleVerifyOtp} className="mt-5 space-y-3.5">
+            <div className="rounded-xl border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 text-xs text-zinc-600">
+              We sent a <strong>6-digit code</strong> to{" "}
+              <strong className="text-zinc-950">{email}</strong>. Type it below to sign in right
+              here on this tab.
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-zinc-700">6-Digit Code</label>
+              <div className="relative mt-1">
+                <KeyRound className="pointer-events-none absolute left-3.5 top-2.5 h-4 w-4 text-zinc-400" />
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  maxLength={6}
+                  required
+                  value={otpCode}
+                  onChange={(e) => setOtpCode(e.target.value)}
+                  placeholder="123456"
+                  className="w-full rounded-full border border-zinc-200 bg-zinc-50/70 py-2.5 pl-10 pr-4 font-mono text-base tracking-[0.25em] text-zinc-900 placeholder:text-zinc-400 focus:border-zinc-900 focus:bg-white focus:outline-none"
+                />
+              </div>
+            </div>
+
+            {error && <p className="text-xs text-rose-600">{error}</p>}
+
+            <button
+              type="submit"
+              disabled={loading}
+              className="flex w-full items-center justify-center gap-2 rounded-full bg-zinc-950 py-2.5 text-sm font-medium text-white transition hover:bg-zinc-800 disabled:opacity-60"
+            >
+              {loading ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <CheckCircle2 className="h-4 w-4" />
+              )}
+              Verify &amp; Sign In Instantly
+            </button>
+
+            <div className="flex items-center justify-between pt-1 text-[11px] text-zinc-500">
+              <button
+                type="button"
+                onClick={() => {
+                  setChallengeToken(null);
+                  setOtpCode("");
+                  setError(null);
+                }}
+                className="hover:text-zinc-900 underline"
+              >
+                Change email
+              </button>
+              <button
+                type="button"
+                disabled={loading}
+                onClick={handleSendOtp}
+                className="hover:text-zinc-900 underline"
+              >
+                Resend code
+              </button>
+            </div>
+          </form>
+        ) : tab === "otp" ? (
+          <form onSubmit={handleSendOtp} className="mt-5 space-y-3">
+            <div>
+              <label className="block text-xs font-medium text-zinc-700">Email</label>
+              <div className="relative mt-1">
+                <Mail className="pointer-events-none absolute left-3.5 top-2.5 h-4 w-4 text-zinc-400" />
+                <input
+                  type="email"
+                  required
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="you@domain.com"
+                  className="w-full rounded-full border border-zinc-200 bg-zinc-50/70 py-2.5 pl-10 pr-4 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-zinc-400 focus:bg-white focus:outline-none"
+                />
+              </div>
+            </div>
+
+            {error && <p className="text-xs text-rose-600">{error}</p>}
+
+            <button
+              type="submit"
+              disabled={loading}
+              className="flex w-full items-center justify-center gap-2 rounded-full bg-zinc-950 py-2.5 text-sm font-medium text-white transition hover:bg-zinc-800 disabled:opacity-60"
+            >
+              {loading ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Mail className="h-4 w-4" />
+              )}
+              Send 6-Digit Sign-In Code
+            </button>
+            <p className="text-center text-[11px] text-zinc-400">
+              Read the code on your phone, sign in on your PC
+            </p>
+          </form>
         ) : (
-          <form onSubmit={handleSubmit} className="mt-5 space-y-3">
+          <form onSubmit={handlePasswordSignIn} className="mt-5 space-y-3">
             <div>
               <label className="block text-xs font-medium text-zinc-700">Email</label>
               <div className="relative mt-1">
@@ -173,11 +347,8 @@ export function AuthModal({
               className="flex w-full items-center justify-center gap-2 rounded-full bg-zinc-950 py-2.5 text-sm font-medium text-white transition hover:bg-zinc-800 disabled:opacity-60"
             >
               {loading && <Loader2 className="h-4 w-4 animate-spin" />}
-              {mode === "signup" ? "Create Free Account & Unlock" : "Sign In"}
+              Continue With Password
             </button>
-            <p className="text-center text-[11px] text-zinc-400">
-              Instant sign-in · No waiting for verification emails
-            </p>
           </form>
         )}
       </div>
