@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Bell, CheckCircle2, Loader2, Trash2, X, Zap } from "lucide-react";
+import Link from "next/link";
+import { ArrowRight, Bell, CheckCircle2, Loader2, Sparkles, Trash2, X, Zap } from "lucide-react";
 import { AlertWatcher, FundingStage, WorkMode } from "@/lib/types";
 
 interface AlertModalProps {
@@ -17,6 +18,26 @@ interface AlertModalProps {
 }
 
 export function AlertModal({ open, onClose, activeFilters }: AlertModalProps) {
+  if (!open) return null;
+
+  const filterKey = `${activeFilters.stage}|${activeFilters.sector}|${activeFilters.workMode}|${activeFilters.h1bOnly}|${activeFilters.query}`;
+
+  return (
+    <AlertModalContent
+      key={filterKey}
+      onClose={onClose}
+      activeFilters={activeFilters}
+    />
+  );
+}
+
+function AlertModalContent({
+  onClose,
+  activeFilters,
+}: {
+  onClose: () => void;
+  activeFilters: AlertModalProps["activeFilters"];
+}) {
   const [email, setEmail] = useState("");
   const [channel, setChannel] = useState<"email" | "slack" | "whatsapp">("email");
   const [webhookOrHandle, setWebhookOrHandle] = useState("");
@@ -28,25 +49,23 @@ export function AlertModal({ open, onClose, activeFilters }: AlertModalProps) {
   const [justCreated, setJustCreated] = useState<AlertWatcher | null>(null);
 
   useEffect(() => {
-    if (!open) return;
-    setRoleKeywords(activeFilters.query);
-    setH1bOnly(activeFilters.h1bOnly);
-    setJustCreated(null);
-    setError(null);
-    void fetchWatchers();
-  }, [open, activeFilters.query, activeFilters.h1bOnly]);
-
-  async function fetchWatchers() {
-    try {
-      const res = await fetch("/api/alerts");
-      if (res.ok) {
-        const data = await res.json();
-        setWatchers(data.watchers || []);
+    let active = true;
+    const load = async () => {
+      try {
+        const res = await fetch("/api/alerts");
+        if (res.ok && active) {
+          const data = await res.json();
+          setWatchers(data.watchers || []);
+        }
+      } catch {
+        // ignore
       }
-    } catch {
-      // ignore
-    }
-  }
+    };
+    void load();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
@@ -94,8 +113,6 @@ export function AlertModal({ open, onClose, activeFilters }: AlertModalProps) {
     setWatchers((prev) => prev.filter((w) => w.id !== id));
   }
 
-  if (!open) return null;
-
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/35 p-4 backdrop-blur-xs">
       <div className="w-full max-w-lg rounded-2xl border border-zinc-200 bg-white p-6 shadow-2xl">
@@ -108,11 +125,12 @@ export function AlertModal({ open, onClose, activeFilters }: AlertModalProps) {
               Get alerted within 30 mins of a new role
             </h2>
             <p className="mt-1 text-xs text-zinc-500">
-              We monitor 200+ job portals &amp; startup career pages and ping you with your ready
-              pitch before LinkedIn catches up.
+              We monitor 200+ job portals &amp; startup career pages for non-engineering, intern,
+              new-grad, and H-1B-friendly roles before LinkedIn catches up.
             </p>
           </div>
           <button
+            type="button"
             onClick={onClose}
             className="rounded-full p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-900"
           >
@@ -153,14 +171,14 @@ export function AlertModal({ open, onClose, activeFilters }: AlertModalProps) {
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label className="block text-xs font-medium text-zinc-700">Role Keyword</label>
               <input
                 type="text"
                 value={roleKeywords}
                 onChange={(e) => setRoleKeywords(e.target.value)}
-                placeholder="e.g., Account Executive, SWE"
+                placeholder="e.g., Product Intern, BDR, New Grad Ops, Account Executive"
                 className="mt-1 w-full rounded-xl border border-zinc-200 bg-zinc-50/70 px-3.5 py-2 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-zinc-400 focus:bg-white focus:outline-none"
               />
             </div>
@@ -214,13 +232,29 @@ export function AlertModal({ open, onClose, activeFilters }: AlertModalProps) {
           {error && <p className="text-xs text-rose-600">{error}</p>}
 
           {justCreated && (
-            <div className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900">
-              <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
-              <span>
-                30-minute watcher active! Currently matching{" "}
-                <strong>{justCreated.matchedLiveCount ?? 0}</strong> live roles across our tracked
-                US startups.
-              </span>
+            <div className="space-y-2.5 rounded-xl border border-emerald-200 bg-emerald-50 p-3.5 text-xs text-emerald-950">
+              <div className="flex items-start gap-2">
+                <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
+                <span>
+                  Watcher saved! Currently matching{" "}
+                  <strong>{justCreated.matchedLiveCount ?? 0}</strong> live roles across our tracked
+                  US startups.
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200/80 bg-white/90 px-3 py-2 text-[11px] text-zinc-700">
+                <span className="inline-flex items-center gap-1.5">
+                  <Sparkles className="h-3.5 w-3.5 text-amber-500 shrink-0" />
+                  Want guaranteed 30-min Email/Slack dispatch &amp; verified Founder contacts?
+                </span>
+                <Link
+                  href="/#pricing"
+                  onClick={onClose}
+                  className="inline-flex items-center gap-1 font-semibold text-zinc-950 underline decoration-zinc-300 underline-offset-2 hover:decoration-zinc-950"
+                >
+                  Pro ($19/mo) or 60-Day Sprint ($49)
+                  <ArrowRight className="h-3 w-3" />
+                </Link>
+              </div>
             </div>
           )}
 
@@ -261,6 +295,7 @@ export function AlertModal({ open, onClose, activeFilters }: AlertModalProps) {
                     </div>
                   </div>
                   <button
+                    type="button"
                     onClick={() => handleDelete(w.id)}
                     className="p-1 text-zinc-400 hover:text-rose-600"
                     title="Delete watcher"

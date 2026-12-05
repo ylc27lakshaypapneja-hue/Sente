@@ -1,12 +1,19 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useSearchParams } from "next/navigation";
 import {
   Bell,
+  Briefcase,
+  Check,
+  CheckCircle2,
   Clock,
+  Crown,
   ExternalLink,
+  EyeOff,
   FileText,
+  GraduationCap,
+  Loader2,
   Lock,
   RefreshCw,
   Search,
@@ -15,9 +22,17 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import { JobOpportunity, RoleFunction } from "@/lib/types";
+import { AppliedJobRecord, JobOpportunity, RoleFunction } from "@/lib/types";
 import { SECTORS, STAGES } from "@/lib/startups";
 import { getSupabaseBrowser } from "@/lib/supabase-browser";
+import {
+  getAppliedJobsServerSnapshot,
+  getAppliedJobsSnapshot,
+  isJobApplied,
+  markJobApplied,
+  subscribeAppliedJobs,
+  unmarkJobApplied,
+} from "@/lib/applied-jobs";
 import { BackdoorDrawer } from "./BackdoorDrawer";
 import { AlertModal } from "./AlertModal";
 import { ResumeMatcherModal } from "./ResumeMatcherModal";
@@ -32,6 +47,7 @@ interface MatchResponse {
   detectedFunction: string;
   detectedSkills: string[];
   candidateYears: number | null;
+  candidateTrack?: "student-intern" | "new-grad" | "experienced";
   totalEvaluated: number;
   matches: MatchedJob[];
 }
@@ -45,6 +61,15 @@ const ROLE_FUNCTIONS: RoleFunction[] = [
   "Finance, Legal & People",
 ];
 
+type CareerLevelFilter = "all" | "entry" | "new-grad" | "intern";
+
+const CAREER_LEVEL_PILLS: Array<{ id: CareerLevelFilter; label: string }> = [
+  { id: "all", label: "All Levels" },
+  { id: "entry", label: "Entry & 0-2y" },
+  { id: "new-grad", label: "New Grad" },
+  { id: "intern", label: "Internships" },
+];
+
 interface JobsResponse {
   jobs: JobOpportunity[];
   totalMatched: number;
@@ -55,8 +80,53 @@ interface JobsResponse {
     startupsTracked: number;
     fresh24hCount: number;
     h1bCount: number;
+    entryLevelCount?: number;
+    internCount?: number;
+    newGradCount?: number;
+    optFriendlyCount?: number;
   };
   syncedAt: string;
+}
+
+const BANNER_DISMISSED_KEY = "sente_radar_banner_dismissed";
+const bannerListeners = new Set<() => void>();
+
+function subscribeBannerDismissed(listener: () => void): () => void {
+  bannerListeners.add(listener);
+  return () => {
+    bannerListeners.delete(listener);
+  };
+}
+
+function getBannerDismissedSnapshot(): boolean {
+  if (typeof window === "undefined") return true;
+  try {
+    return localStorage.getItem(BANNER_DISMISSED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function getBannerDismissedServerSnapshot(): boolean {
+  return true;
+}
+
+function dismissRadarBanner(): void {
+  if (typeof window !== "undefined") {
+    try {
+      localStorage.setItem(BANNER_DISMISSED_KEY, "1");
+    } catch {
+      // ignore
+    }
+  }
+  for (const listener of bannerListeners) {
+    listener();
+  }
+}
+
+function parseLevelParam(val: string | null): CareerLevelFilter {
+  if (val === "entry" || val === "new-grad" || val === "intern") return val;
+  return "all";
 }
 
 function formatAge(hoursAgo: number): string {
@@ -85,51 +155,115 @@ function formatAddedAt(isoDate: string): string {
   return `Added ${dayStr}, ${timeStr}`;
 }
 
+function formatAppliedDate(isoDate: string): string {
+  const date = new Date(isoDate);
+  if (Number.isNaN(date.getTime())) return "Recently";
+  return date.toLocaleDateString([], { month: "short", day: "numeric" });
+}
+
 export function RadarClient() {
   const searchParams = useSearchParams();
+  const paramsString = searchParams.toString();
+
+  const [prevParamsString, setPrevParamsString] = useState(paramsString);
   const [stage, setStage] = useState("all");
   const [sector, setSector] = useState("all");
   const [workMode, setWorkMode] = useState("all");
-  const [roleFn, setRoleFn] = useState("all");
-  const [h1bOnly, setH1bOnly] = useState(false);
+  const [roleFn, setRoleFn] = useState(() => searchParams.get("fn") || "all");
+  const [level, setLevel] = useState<CareerLevelFilter>(() =>
+    parseLevelParam(searchParams.get("level"))
+  );
+  const [h1bOnly, setH1bOnly] = useState(() => searchParams.get("h1b") === "1");
+  const [optOnly, setOptOnly] = useState(() => searchParams.get("opt") === "1");
   const [freshOnly, setFreshOnly] = useState(false);
-  const [query, setQuery] = useState(searchParams.get("q") || "");
-  const [debouncedQuery, setDebouncedQuery] = useState(searchParams.get("q") || "");
+  const [appliedOnly, setAppliedOnly] = useState(false);
+  const [hideApplied, setHideApplied] = useState(false);
+  const [query, setQuery] = useState(() => searchParams.get("q") || "");
+  const [debouncedQuery, setDebouncedQuery] = useState(() => searchParams.get("q") || "");
 
   const [data, setData] = useState<JobsResponse | null>(null);
   const [jobsList, setJobsList] = useState<JobOpportunity[]>([]);
+  const [fetchedFilterKey, setFetchedFilterKey] = useState("");
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [selectedJob, setSelectedJob] = useState<JobOpportunity | null>(null);
-  const [alertOpen, setAlertOpen] = useState(searchParams.get("alert") === "1");
-  const [upgradedBanner, setUpgradedBanner] = useState(searchParams.get("upgraded") === "1");
+  const [alertOpen, setAlertOpen] = useState(() => searchParams.get("alert") === "1");
+  const [upgradedBanner, setUpgradedBanner] = useState(() => searchParams.get("upgraded") === "1");
   const [resumeOpen, setResumeOpen] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
   const [userEmail, setUserEmail] = useState<string | null>(null);
+  const [userPlan, setUserPlan] = useState<"free" | "pro" | "sprint">("free");
+  const [checkoutPlan, setCheckoutPlan] = useState<"pro" | "sprint" | null>(null);
   const [matchResult, setMatchResult] = useState<MatchResponse | null>(null);
   const [matching, setMatching] = useState(false);
   const [liveClock, setLiveClock] = useState("");
   const [fetchError, setFetchError] = useState<string | null>(null);
+  const [promptingJobId, setPromptingJobId] = useState<string | null>(null);
   const requestIdRef = useRef(0);
+
+  const appliedJobs = useSyncExternalStore(
+    subscribeAppliedJobs,
+    getAppliedJobsSnapshot,
+    getAppliedJobsServerSnapshot
+  );
+
+  const bannerDismissed = useSyncExternalStore(
+    subscribeBannerDismissed,
+    getBannerDismissedSnapshot,
+    getBannerDismissedServerSnapshot
+  );
+
+  // Sync URL query params cleanly during render when navigation updates searchParams
+  if (paramsString !== prevParamsString) {
+    setPrevParamsString(paramsString);
+    const nextQ = searchParams.get("q") || "";
+    const nextFn = searchParams.get("fn") || "all";
+    const nextLevel = parseLevelParam(searchParams.get("level"));
+    const nextOpt = searchParams.get("opt") === "1";
+    const nextH1b = searchParams.get("h1b") === "1";
+    const nextAlert = searchParams.get("alert") === "1";
+    const nextUpgraded = searchParams.get("upgraded") === "1";
+
+    setQuery(nextQ);
+    setDebouncedQuery(nextQ);
+    setRoleFn(nextFn);
+    setLevel(nextLevel);
+    setOptOnly(nextOpt);
+    setH1bOnly(nextH1b);
+    if (nextAlert) setAlertOpen(true);
+    if (nextUpgraded) setUpgradedBanner(true);
+  }
 
   useEffect(() => {
     const supabase = getSupabaseBrowser();
     if (!supabase) return;
     supabase.auth.getUser().then(({ data: u }) => {
       setUserEmail(u.user?.email ?? null);
-      // If returning from a succeeded Dodo checkout, mark profile plan as Pro / Sprint
+      const metaPlan = String(u.user?.user_metadata?.plan || "").toLowerCase();
+      if (metaPlan === "pro" || metaPlan === "sprint") {
+        setUserPlan(metaPlan);
+      } else {
+        setUserPlan("free");
+      }
       if (
         u.user &&
         searchParams.get("upgraded") === "1" &&
         searchParams.get("status") !== "failed"
       ) {
         const plan = searchParams.get("plan") === "sprint" ? "sprint" : "pro";
+        setUserPlan(plan);
         void supabase.auth.updateUser({ data: { plan } });
       }
     });
     const { data: sub } = supabase.auth.onAuthStateChange((_ev, session) => {
       setUserEmail(session?.user?.email ?? null);
+      const metaPlan = String(session?.user?.user_metadata?.plan || "").toLowerCase();
+      if (metaPlan === "pro" || metaPlan === "sprint") {
+        setUserPlan(metaPlan);
+      } else {
+        setUserPlan("free");
+      }
     });
     return () => sub.subscription.unsubscribe();
   }, [searchParams]);
@@ -152,26 +286,27 @@ export function RadarClient() {
     }
   }, []);
 
-  // Sync URL query params cleanly on navigation from home page
+  // Trigger ?matched=1 flow cleanly without synchronous setState in effect
   useEffect(() => {
-    const qParam = searchParams.get("q") || "";
-    const fnParam = searchParams.get("fn") || "all";
-    const alertParam = searchParams.get("alert") === "1";
-    const matchedParam = searchParams.get("matched") === "1";
-    setQuery(qParam);
-    setDebouncedQuery(qParam);
-    if (fnParam !== "all") setRoleFn(fnParam);
-    if (alertParam) setAlertOpen(true);
-
-    if (matchedParam && typeof window !== "undefined") {
-      const savedProfile = localStorage.getItem("sente_profile_full") || localStorage.getItem("sente_bg") || "";
-      const savedLinkedin = localStorage.getItem("sente_linkedin") || "";
-      if (savedProfile || savedLinkedin) {
-        void runProfileMatch(savedProfile, savedLinkedin);
-      } else {
-        setResumeOpen(true);
-      }
+    if (searchParams.get("matched") !== "1" || typeof window === "undefined") return;
+    const savedProfile =
+      localStorage.getItem("sente_profile_full") || localStorage.getItem("sente_bg") || "";
+    const savedLinkedin = localStorage.getItem("sente_linkedin") || "";
+    if (!savedProfile && !savedLinkedin) {
+      const timer = setTimeout(() => setResumeOpen(true), 0);
+      return () => clearTimeout(timer);
     }
+
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      if (!cancelled) {
+        void runProfileMatch(savedProfile, savedLinkedin);
+      }
+    }, 0);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
   }, [searchParams, runProfileMatch]);
 
   useEffect(() => {
@@ -184,15 +319,32 @@ export function RadarClient() {
         })
       );
     };
-    tick();
+    const initTimer = setTimeout(tick, 0);
     const id = setInterval(tick, 1000);
-    return () => clearInterval(id);
+    return () => {
+      clearTimeout(initTimer);
+      clearInterval(id);
+    };
   }, []);
 
   useEffect(() => {
     const t = setTimeout(() => setDebouncedQuery(query), 250);
     return () => clearTimeout(t);
   }, [query]);
+
+  const activeFilterKey = useMemo(() => {
+    const params = new URLSearchParams();
+    if (stage !== "all") params.set("stage", stage);
+    if (sector !== "all") params.set("sector", sector);
+    if (workMode !== "all") params.set("workMode", workMode);
+    if (roleFn !== "all") params.set("fn", roleFn);
+    if (level !== "all") params.set("level", level);
+    if (h1bOnly) params.set("h1b", "1");
+    if (optOnly) params.set("opt", "1");
+    if (freshOnly) params.set("fresh", "1");
+    if (debouncedQuery) params.set("q", debouncedQuery);
+    return params.toString();
+  }, [stage, sector, workMode, roleFn, level, h1bOnly, optOnly, freshOnly, debouncedQuery]);
 
   const fetchJobs = useCallback(
     async (forceRefresh = false, offset = 0, silent = false) => {
@@ -206,14 +358,7 @@ export function RadarClient() {
       setFetchError(null);
 
       try {
-        const params = new URLSearchParams();
-        if (stage !== "all") params.set("stage", stage);
-        if (sector !== "all") params.set("sector", sector);
-        if (workMode !== "all") params.set("workMode", workMode);
-        if (roleFn !== "all") params.set("fn", roleFn);
-        if (h1bOnly) params.set("h1b", "1");
-        if (freshOnly) params.set("fresh", "1");
-        if (debouncedQuery) params.set("q", debouncedQuery);
+        const params = new URLSearchParams(activeFilterKey);
         if (forceRefresh) params.set("refresh", "1");
         params.set("limit", "60");
         params.set("offset", String(offset));
@@ -229,6 +374,7 @@ export function RadarClient() {
         if (reqId !== requestIdRef.current) return;
 
         setData(json);
+        setFetchedFilterKey(activeFilterKey);
         setJobsList((prev) => (offset > 0 ? [...prev, ...json.jobs] : json.jobs));
       } catch {
         if (reqId === requestIdRef.current) {
@@ -242,12 +388,55 @@ export function RadarClient() {
         }
       }
     },
-    [stage, sector, workMode, roleFn, h1bOnly, freshOnly, debouncedQuery]
+    [activeFilterKey]
   );
+
+  useEffect(() => {
+    let cancelled = false;
+    const reqId = ++requestIdRef.current;
+
+    const params = new URLSearchParams(activeFilterKey);
+    params.set("limit", "60");
+    params.set("offset", "0");
+
+    fetch(`/api/jobs?${params.toString()}`)
+      .then(async (res) => {
+        if (cancelled || reqId !== requestIdRef.current) return;
+        if (!res.ok) {
+          setFetchError("Live feed took a moment to respond. Click Retry.");
+          setLoading(false);
+          return;
+        }
+        const json = (await res.json()) as JobsResponse;
+        if (cancelled || reqId !== requestIdRef.current) return;
+        setFetchError(null);
+        setData(json);
+        setFetchedFilterKey(activeFilterKey);
+        setJobsList(json.jobs);
+        setLoading(false);
+      })
+      .catch(() => {
+        if (!cancelled && reqId === requestIdRef.current) {
+          setFetchError("Connection interrupted while loading live roles. Click Retry.");
+          setLoading(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeFilterKey]);
+
+  // Silently auto-refresh live feed every 5 minutes (backed by 5-min Edge CDN cache)
+  useEffect(() => {
+    const id = setInterval(() => {
+      void fetchJobs(false, 0, true);
+    }, 5 * 60 * 1000);
+    return () => clearInterval(id);
+  }, [fetchJobs]);
 
   function handleSelectFunction(fn: string) {
     setRoleFn(fn);
-    // Clear search keyword when switching function tabs so a previous role search (like "Account Executive") never hides other functions
     if (query) {
       setQuery("");
       setDebouncedQuery("");
@@ -259,23 +448,114 @@ export function RadarClient() {
     setSector("all");
     setWorkMode("all");
     setRoleFn("all");
+    setLevel("all");
     setH1bOnly(false);
+    setOptOnly(false);
     setFreshOnly(false);
+    setAppliedOnly(false);
+    setHideApplied(false);
     setQuery("");
     setDebouncedQuery("");
   }
 
-  useEffect(() => {
-    void fetchJobs(false);
-  }, [fetchJobs]);
+  async function startCheckout(plan: "pro" | "sprint") {
+    setCheckoutPlan(plan);
+    try {
+      const res = await fetch("/api/checkout", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          plan,
+          email: userEmail || undefined,
+        }),
+      });
+      const json = await res.json();
+      if (json.checkoutUrl) {
+        window.location.href = json.checkoutUrl;
+        return;
+      }
+      alert(json.error || "Unable to start checkout right now.");
+    } catch {
+      alert("Network error starting checkout.");
+    } finally {
+      setCheckoutPlan(null);
+    }
+  }
 
-  // Silently auto-refresh live feed every 5 minutes (backed by 5-min Edge CDN cache)
-  useEffect(() => {
-    const id = setInterval(() => {
-      void fetchJobs(false, 0, true);
-    }, 5 * 60 * 1000);
-    return () => clearInterval(id);
-  }, [fetchJobs]);
+  function handleCardSourceClick(e: React.MouseEvent, job: JobOpportunity) {
+    e.stopPropagation();
+    if (!isJobApplied(appliedJobs, job.id)) {
+      setPromptingJobId(job.id);
+    }
+  }
+
+  function handleMarkApplied(job: JobOpportunity) {
+    void markJobApplied(job);
+    if (promptingJobId === job.id) {
+      setPromptingJobId(null);
+    }
+  }
+
+  function handleUnmarkApplied(jobId: string) {
+    void unmarkJobApplied(jobId);
+  }
+
+  const appliedCount = Object.keys(appliedJobs).length;
+
+  // Build unified Applied view: full JobOpportunity items when loaded + AppliedJobRecord fallback cards for roles outside current paginated slice
+  const appliedItems = useMemo(() => {
+    const knownJobsById = new Map<string, JobOpportunity>();
+    for (const j of jobsList) {
+      knownJobsById.set(j.id, j);
+    }
+    if (matchResult?.matches) {
+      for (const m of matchResult.matches) {
+        if (!knownJobsById.has(m.id)) {
+          knownJobsById.set(m.id, m);
+        }
+      }
+    }
+
+    const records = Object.values(appliedJobs).sort(
+      (a, b) => new Date(b.appliedAt).getTime() - new Date(a.appliedAt).getTime()
+    );
+
+    const qLower = debouncedQuery.trim().toLowerCase();
+    const filteredRecords = qLower
+      ? records.filter((rec) =>
+          `${rec.title} ${rec.company}`.toLowerCase().includes(qLower)
+        )
+      : records;
+
+    return filteredRecords.map((record) => ({
+      record,
+      fullJob: knownJobsById.get(record.jobId) || null,
+    }));
+  }, [appliedJobs, jobsList, matchResult, debouncedQuery]);
+
+  const displayedJobs = useMemo(() => {
+    if (hideApplied && !appliedOnly) {
+      return jobsList.filter((j) => !isJobApplied(appliedJobs, j.id));
+    }
+    return jobsList;
+  }, [jobsList, hideApplied, appliedOnly, appliedJobs]);
+
+  const displayedMatches = useMemo(() => {
+    if (!matchResult) return [];
+    const base = userEmail ? matchResult.matches : matchResult.matches.slice(0, 5);
+    if (appliedOnly) {
+      return base.filter((j) => isJobApplied(appliedJobs, j.id));
+    }
+    if (hideApplied) {
+      return base.filter((j) => !isJobApplied(appliedJobs, j.id));
+    }
+    return base;
+  }, [matchResult, userEmail, appliedOnly, hideApplied, appliedJobs]);
+
+  const totalLiveLabel = data?.stats.totalLiveJobs
+    ? `${data.stats.totalLiveJobs.toLocaleString()} `
+    : "";
+  const isFilterPending = data !== null && fetchedFilterKey !== activeFilterKey;
 
   return (
     <div className="min-h-screen bg-zinc-50/50">
@@ -287,6 +567,7 @@ export function RadarClient() {
               unlimited Direct Pitch access are now unlocked.
             </span>
             <button
+              type="button"
               onClick={() => setUpgradedBanner(false)}
               className="rounded-full p-1 text-emerald-700 hover:bg-emerald-100"
             >
@@ -294,6 +575,57 @@ export function RadarClient() {
             </button>
           </div>
         )}
+
+        {/* Subtle Dismissible Pro / Sprint Conversion Banner for Free Users */}
+        {!upgradedBanner && !bannerDismissed && userPlan === "free" && (
+          <div className="mb-6 flex flex-col gap-3 rounded-2xl border border-zinc-200 bg-white px-4 py-3.5 shadow-2xs sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-start gap-2.5 text-xs text-zinc-700">
+              <Crown className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" />
+              <div>
+                <span className="font-semibold text-zinc-950">
+                  Be in the first 10 applicants—before LinkedIn floods.
+                </span>{" "}
+                <span className="text-zinc-500">
+                  Unlock 30-min alerts, direct Founder/VP contact lookup &amp; unlimited AI pitches
+                  for US, New Grad &amp; F-1 OPT/H-1B searches.
+                </span>
+              </div>
+            </div>
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={checkoutPlan !== null}
+                onClick={() => void startCheckout("pro")}
+                className="inline-flex items-center gap-1 rounded-full bg-zinc-950 px-3.5 py-1.5 text-[11px] font-medium text-white hover:bg-zinc-800 disabled:opacity-60"
+              >
+                {checkoutPlan === "pro" ? (
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                ) : null}
+                Upgrade Pro ($19/mo)
+              </button>
+              <button
+                type="button"
+                disabled={checkoutPlan !== null}
+                onClick={() => void startCheckout("sprint")}
+                className="inline-flex items-center gap-1 rounded-full border border-zinc-300 bg-zinc-50 px-3 py-1.5 text-[11px] font-medium text-zinc-800 hover:border-zinc-500 disabled:opacity-60"
+              >
+                {checkoutPlan === "sprint" ? (
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                ) : null}
+                60-Day Sprint ($49)
+              </button>
+              <button
+                type="button"
+                onClick={dismissRadarBanner}
+                aria-label="Dismiss upgrade banner"
+                className="rounded-full p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Header + Live Clock */}
         <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
           <div>
@@ -310,13 +642,14 @@ export function RadarClient() {
               Non-engineering roles at funded startups
             </h1>
             <p className="mt-1 text-sm text-zinc-500">
-              100% GTM, Sales, Product, Growth, Ops &amp; Chief of Staff roles from across 200+ job
-              portals—zero engineering clutter.
+              100% GTM, Sales, Product, Growth, Ops &amp; Chief of Staff roles—for experienced
+              operators, US college interns, new grads &amp; F-1 OPT/H-1B talent.
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
             <button
+              type="button"
               onClick={() => setResumeOpen(true)}
               className="inline-flex items-center gap-1.5 rounded-full border border-emerald-300 bg-emerald-50 px-4 py-2 text-xs font-medium text-emerald-900 shadow-xs transition hover:bg-emerald-100"
             >
@@ -324,6 +657,7 @@ export function RadarClient() {
               {matchResult ? "Edit My Profile" : "Match My Resume"}
             </button>
             <button
+              type="button"
               onClick={() => fetchJobs(true)}
               disabled={refreshing}
               className="inline-flex items-center gap-1.5 rounded-full border border-zinc-200 bg-white px-4 py-2 text-xs font-medium text-zinc-700 shadow-xs transition hover:border-zinc-400 hover:text-zinc-950 disabled:opacity-50"
@@ -334,6 +668,7 @@ export function RadarClient() {
               {refreshing ? "Syncing..." : "Refresh Live Feed"}
             </button>
             <button
+              type="button"
               onClick={() => setAlertOpen(true)}
               className="inline-flex items-center gap-1.5 rounded-full bg-zinc-950 px-4 py-2 text-xs font-medium text-white shadow-sm transition hover:bg-zinc-800"
             >
@@ -380,9 +715,13 @@ export function RadarClient() {
         {/* Non-Engineering Function Pills */}
         <div className="mt-6 flex flex-wrap items-center gap-2">
           <button
-            onClick={() => handleSelectFunction("all")}
+            type="button"
+            onClick={() => {
+              setAppliedOnly(false);
+              handleSelectFunction("all");
+            }}
             className={`rounded-full px-4 py-2 text-xs font-medium transition ${
-              roleFn === "all"
+              roleFn === "all" && !appliedOnly
                 ? "bg-zinc-950 text-white shadow-xs"
                 : "border border-zinc-200 bg-white text-zinc-700 hover:border-zinc-400 hover:text-zinc-950"
             }`}
@@ -397,9 +736,13 @@ export function RadarClient() {
           {ROLE_FUNCTIONS.map((fn) => (
             <button
               key={fn}
-              onClick={() => handleSelectFunction(fn)}
+              type="button"
+              onClick={() => {
+                setAppliedOnly(false);
+                handleSelectFunction(fn);
+              }}
               className={`rounded-full px-4 py-2 text-xs font-medium transition ${
-                roleFn === fn
+                roleFn === fn && !appliedOnly
                   ? "bg-zinc-950 text-white shadow-xs"
                   : "border border-zinc-200 bg-white text-zinc-700 hover:border-zinc-400 hover:text-zinc-950"
               }`}
@@ -412,6 +755,18 @@ export function RadarClient() {
               ) : null}
             </button>
           ))}
+          <button
+            type="button"
+            onClick={() => setAppliedOnly((v) => !v)}
+            className={`inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-medium transition ${
+              appliedOnly
+                ? "bg-emerald-700 text-white shadow-xs"
+                : "border border-emerald-200 bg-emerald-50/60 text-emerald-900 hover:border-emerald-400"
+            }`}
+          >
+            <CheckCircle2 className="h-3.5 w-3.5" />
+            Applied ({appliedCount})
+          </button>
         </div>
 
         {/* Sleek Filter Bar */}
@@ -423,7 +778,7 @@ export function RadarClient() {
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search role, startup, or team (e.g., Account Executive, PM, Chief of Staff, Growth)..."
+                placeholder="Search role, startup, or team (e.g., Intern, New Grad, AE, PM, Chief of Staff)..."
                 className="w-full rounded-full border border-zinc-200 bg-zinc-50/70 py-2 pl-10 pr-9 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-zinc-400 focus:bg-white focus:outline-none"
               />
               {query && (
@@ -466,7 +821,9 @@ export function RadarClient() {
             </select>
 
             <button
+              type="button"
               onClick={() => setH1bOnly((v) => !v)}
+              title="Strictly verified H-1B sponsoring startups"
               className={`inline-flex items-center justify-center gap-1.5 rounded-full border px-3 py-2 text-xs font-medium transition md:col-span-2 ${
                 h1bOnly
                   ? "border-sky-300 bg-sky-50 text-sky-800"
@@ -478,11 +835,88 @@ export function RadarClient() {
             </button>
           </div>
 
+          {/* Career Level Pills + OPT/Intern Friendly + Fresh + Hide Applied */}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-100 pt-2.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="mr-1 inline-flex items-center gap-1 font-mono text-[10px] uppercase tracking-wider text-zinc-400">
+                <GraduationCap className="h-3 w-3" /> Level:
+              </span>
+              {CAREER_LEVEL_PILLS.map((pill) => {
+                const count =
+                  pill.id === "entry"
+                    ? data?.stats.entryLevelCount
+                    : pill.id === "new-grad"
+                      ? data?.stats.newGradCount
+                      : pill.id === "intern"
+                        ? data?.stats.internCount
+                        : undefined;
+                return (
+                  <button
+                    key={pill.id}
+                    type="button"
+                    onClick={() => setLevel(pill.id)}
+                    className={`rounded-full px-3 py-1.5 text-xs font-medium transition ${
+                      level === pill.id
+                        ? "bg-zinc-950 text-white"
+                        : "border border-zinc-200 bg-white text-zinc-600 hover:border-zinc-400 hover:text-zinc-950"
+                    }`}
+                  >
+                    {pill.label}
+                    {typeof count === "number" && count > 0 ? (
+                      <span className="ml-1.5 opacity-65 font-mono text-[10px]">
+                        {count}
+                      </span>
+                    ) : null}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setOptOnly((v) => !v)}
+                title="Roles without citizenship/no-sponsorship restrictions that are H-1B, OPT, New Grad, or Internship friendly"
+                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition ${
+                  optOnly
+                    ? "border-cyan-300 bg-cyan-50 text-cyan-900"
+                    : "border-zinc-200 bg-white text-zinc-600 hover:border-zinc-400 hover:text-zinc-950"
+                }`}
+              >
+                <Briefcase className="h-3.5 w-3.5" />
+                OPT / Intern Friendly
+                {typeof data?.stats.optFriendlyCount === "number" &&
+                data.stats.optFriendlyCount > 0 ? (
+                  <span className="opacity-70 font-mono text-[10px]">
+                    ({data.stats.optFriendlyCount})
+                  </span>
+                ) : null}
+              </button>
+
+              {appliedCount > 0 && !appliedOnly && (
+                <button
+                  type="button"
+                  onClick={() => setHideApplied((v) => !v)}
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition ${
+                    hideApplied
+                      ? "border-zinc-900 bg-zinc-900 text-white"
+                      : "border-zinc-200 bg-white text-zinc-600 hover:border-zinc-400 hover:text-zinc-950"
+                  }`}
+                >
+                  <EyeOff className="h-3.5 w-3.5" />
+                  Hide Applied
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Stages + Fresh <24h */}
           <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
             <div className="flex flex-wrap items-center gap-1.5">
               {["all", ...STAGES].map((st) => (
                 <button
                   key={st}
+                  type="button"
                   onClick={() => setStage(st)}
                   className={`rounded-full px-3.5 py-1.5 text-xs font-medium transition ${
                     stage === st
@@ -496,6 +930,7 @@ export function RadarClient() {
             </div>
 
             <button
+              type="button"
               onClick={() => setFreshOnly((v) => !v)}
               className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 font-mono text-xs transition ${
                 freshOnly
@@ -512,9 +947,23 @@ export function RadarClient() {
         {/* Feed Status */}
         <div className="mt-5 flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-500">
           <span>
-            Showing <strong className="text-zinc-900">{jobsList.length}</strong> of{" "}
-            <strong className="text-zinc-900">{data?.totalMatched ?? 0}</strong> matching live US
-            roles
+            {appliedOnly ? (
+              <>
+                Showing <strong className="text-zinc-900">{appliedItems.length}</strong> applied{" "}
+                {appliedItems.length === 1 ? "role" : "roles"}
+              </>
+            ) : (
+              <>
+                Showing <strong className="text-zinc-900">{displayedJobs.length}</strong> of{" "}
+                <strong className="text-zinc-900">{data?.totalMatched ?? 0}</strong> matching live
+                US roles
+                {isFilterPending && (
+                  <span className="ml-2 inline-flex items-center gap-1 font-mono text-[11px] text-emerald-700">
+                    <Loader2 className="h-3 w-3 animate-spin" /> Updating...
+                  </span>
+                )}
+              </>
+            )}
           </span>
           {data?.syncedAt && (
             <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-zinc-500">
@@ -528,16 +977,29 @@ export function RadarClient() {
         {matching && (
           <div className="mt-6 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 text-center text-xs text-emerald-900">
             <RefreshCw className="mx-auto h-4 w-4 animate-spin text-emerald-700" />
-            <p className="mt-2 font-medium">Scoring 2,700+ live roles against your background...</p>
+            <p className="mt-2 font-medium">
+              Scoring {totalLiveLabel || "live "}non-engineering roles against your background...
+            </p>
           </div>
         )}
 
-        {matchResult && !matching && (
+        {matchResult && !matching && !appliedOnly && (
           <div className="mt-6 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 sm:p-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <div className="inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold uppercase tracking-wider text-emerald-800">
-                  <Sparkles className="h-3.5 w-3.5" /> Personalized For Your Background
+                <div className="inline-flex flex-wrap items-center gap-2 font-mono text-[11px] font-semibold uppercase tracking-wider text-emerald-800">
+                  <span className="inline-flex items-center gap-1.5">
+                    <Sparkles className="h-3.5 w-3.5" /> Personalized For Your Background
+                  </span>
+                  {matchResult.candidateTrack && (
+                    <span className="rounded-full border border-emerald-300 bg-white px-2 py-0.5 text-[10px] font-medium text-emerald-900">
+                      {matchResult.candidateTrack === "student-intern"
+                        ? "Student / Intern Track"
+                        : matchResult.candidateTrack === "new-grad"
+                          ? "New Grad Track"
+                          : "Operator Track"}
+                    </span>
+                  )}
                 </div>
                 <p className="mt-1 text-sm text-zinc-900">
                   Best-fit track: <strong>{matchResult.detectedFunction}</strong> · Found{" "}
@@ -562,7 +1024,7 @@ export function RadarClient() {
                 onClick={() => setMatchResult(null)}
                 className="rounded-full border border-zinc-300 bg-white px-3.5 py-1.5 text-xs font-medium text-zinc-700 hover:border-zinc-500 hover:text-zinc-950"
               >
-                Show All 2,700+ Roles
+                Show All {totalLiveLabel}Live Roles
               </button>
             </div>
           </div>
@@ -570,94 +1032,176 @@ export function RadarClient() {
 
         {/* Jobs Feed */}
         <div className="mt-3 space-y-2.5">
-          {matchResult ? (
-            <>
-              {(userEmail ? matchResult.matches : matchResult.matches.slice(0, 5)).map((job) => (
-                <div
-                  key={`match-${job.id}`}
-                  onClick={() => setSelectedJob(job)}
-                  className="group cursor-pointer rounded-2xl border border-emerald-200/80 bg-white p-4 sm:p-5 transition hover:border-zinc-900 hover:shadow-md hover:shadow-zinc-900/[0.04]"
+          {appliedOnly ? (
+            appliedItems.length > 0 ? (
+              appliedItems.map(({ record, fullJob }) =>
+                fullJob ? (
+                  <JobCard
+                    key={`applied-${fullJob.id}`}
+                    job={fullJob}
+                    applied={true}
+                    prompting={promptingJobId === fullJob.id}
+                    onSelect={() => setSelectedJob(fullJob)}
+                    onSourceClick={(e) => handleCardSourceClick(e, fullJob)}
+                    onConfirmApplied={() => handleMarkApplied(fullJob)}
+                    onDismissPrompt={() => setPromptingJobId(null)}
+                    onUnmarkApplied={() => handleUnmarkApplied(fullJob.id)}
+                  />
+                ) : (
+                  <AppliedRecordFallbackCard
+                    key={`applied-rec-${record.jobId}`}
+                    record={record}
+                    onUnmark={() => handleUnmarkApplied(record.jobId)}
+                  />
+                )
+              )
+            ) : (
+              <div className="rounded-2xl border border-zinc-200 bg-white py-14 text-center">
+                <p className="text-sm font-medium text-zinc-800">
+                  No applied roles saved yet.
+                </p>
+                <p className="mt-1 text-xs text-zinc-500">
+                  Click any role&apos;s post link or &ldquo;Open Original Post&rdquo; to track
+                  where you&apos;ve applied.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setAppliedOnly(false)}
+                  className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-zinc-950 px-4 py-2 text-xs font-medium text-white hover:bg-zinc-800"
                 >
-                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="rounded-full bg-zinc-950 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-white">
-                          {job.matchScore}% Match
-                        </span>
-                        <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-zinc-950">
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img
-                            src={`https://www.google.com/s2/favicons?domain=${job.startup.domain}&sz=64`}
-                            alt={job.startup.name}
-                            className="h-4 w-4 rounded object-contain"
-                          />
-                          {job.startup.name}
-                        </span>
-                        <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 font-mono text-[11px] font-medium text-emerald-800">
-                          {job.startup.fundingAmount}
-                        </span>
-                        <span className="rounded-full bg-zinc-100 px-2.5 py-0.5 text-[11px] font-medium text-zinc-700">
-                          {job.roleFunction}
-                        </span>
-                      </div>
-
-                      <div className="mt-1.5 flex flex-wrap items-center gap-2">
-                        <h3 className="text-base font-semibold text-zinc-900 group-hover:text-zinc-950">
-                          {job.title}
-                        </h3>
-                        {job.salaryRange && (
-                          <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-emerald-800">
-                            {job.salaryRange}
+                  Browse Live Roles
+                </button>
+              </div>
+            )
+          ) : matchResult ? (
+            <>
+              {displayedMatches.map((job) => {
+                const isApplied = isJobApplied(appliedJobs, job.id);
+                const isPrompting = promptingJobId === job.id && !isApplied;
+                return (
+                  <div
+                    key={`match-${job.id}`}
+                    onClick={() => setSelectedJob(job)}
+                    className="group cursor-pointer rounded-2xl border border-emerald-200/80 bg-white p-4 sm:p-5 transition hover:border-zinc-900 hover:shadow-md hover:shadow-zinc-900/[0.04]"
+                  >
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="rounded-full bg-zinc-950 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-white">
+                            {job.matchScore}% Match
                           </span>
-                        )}
-                        {job.experienceYears && (
-                          <span className="rounded-full border border-zinc-200 bg-zinc-100 px-2.5 py-0.5 font-mono text-[11px] font-medium text-zinc-700">
-                            {job.experienceYears}
+                          <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-zinc-950">
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img
+                              src={`https://www.google.com/s2/favicons?domain=${job.startup.domain}&sz=64`}
+                              alt={job.startup.name}
+                              className="h-4 w-4 rounded object-contain"
+                            />
+                            {job.startup.name}
                           </span>
-                        )}
+                          <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 font-mono text-[11px] font-medium text-emerald-800">
+                            {job.startup.fundingAmount}
+                          </span>
+                          <span className="rounded-full bg-zinc-100 px-2.5 py-0.5 text-[11px] font-medium text-zinc-700">
+                            {job.roleFunction}
+                          </span>
+                          {job.isInternship && (
+                            <span className="rounded-full border border-violet-200 bg-violet-50 px-2 py-0.5 text-[11px] font-medium text-violet-800">
+                              Intern
+                            </span>
+                          )}
+                          {job.isNewGrad && (
+                            <span className="rounded-full border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[11px] font-medium text-indigo-800">
+                              New Grad
+                            </span>
+                          )}
+                          {!job.isInternship && !job.isNewGrad && job.isEntryLevel && (
+                            <span className="rounded-full border border-teal-200 bg-teal-50 px-2 py-0.5 text-[11px] font-medium text-teal-800">
+                              Entry
+                            </span>
+                          )}
+                          {job.startup.h1bVerified && (
+                            <span className="inline-flex items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[11px] font-medium text-sky-700">
+                              <ShieldCheck className="h-3 w-3" /> H-1B Verified Sponsor
+                            </span>
+                          )}
+                          {job.optFriendly && !job.requiresUsCitizenship && (
+                            <span className="rounded-full border border-cyan-200 bg-cyan-50 px-2 py-0.5 text-[11px] font-medium text-cyan-800">
+                              OPT / Intern Friendly
+                            </span>
+                          )}
+                          {isApplied && (
+                            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-300 bg-emerald-100 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-900">
+                              <CheckCircle2 className="h-3 w-3" /> Applied
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                          <h3 className="text-base font-semibold text-zinc-900 group-hover:text-zinc-950">
+                            {job.title}
+                          </h3>
+                          {job.salaryRange && (
+                            <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-emerald-800">
+                              {job.salaryRange}
+                            </span>
+                          )}
+                          {job.experienceYears && (
+                            <span className="rounded-full border border-zinc-200 bg-zinc-100 px-2.5 py-0.5 font-mono text-[11px] font-medium text-zinc-700">
+                              {job.experienceYears}
+                            </span>
+                          )}
+                        </div>
+
+                        <p className="mt-1 text-xs font-medium text-emerald-700">
+                          Why you match: {job.matchReason}
+                        </p>
+
+                        <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-500">
+                          <span>{job.location}</span>
+                          <span>·</span>
+                          <span className="font-medium text-zinc-700">{job.workMode}</span>
+                          <span>·</span>
+                          <span className="inline-flex items-center gap-1 font-mono text-[11px] text-zinc-600">
+                            <Clock className="h-3 w-3 text-zinc-400" />
+                            {formatAddedAt(job.postedAt)} ({formatAge(job.hoursAgo)})
+                          </span>
+                          <span>·</span>
+                          <a
+                            href={job.applyUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={(e) => handleCardSourceClick(e, job)}
+                            className="inline-flex items-center gap-1 font-mono text-[11px] font-medium text-zinc-700 underline decoration-zinc-300 underline-offset-2 hover:text-zinc-950"
+                          >
+                            Source: {job.sourceName}
+                            <ExternalLink className="h-2.5 w-2.5" />
+                          </a>
+                        </div>
                       </div>
 
-                      <p className="mt-1 text-xs font-medium text-emerald-700">
-                        Why you match: {job.matchReason}
-                      </p>
-
-                      <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-500">
-                        <span>{job.location}</span>
-                        <span>·</span>
-                        <span className="font-medium text-zinc-700">{job.workMode}</span>
-                        <span>·</span>
-                        <span className="inline-flex items-center gap-1 font-mono text-[11px] text-zinc-600">
-                          <Clock className="h-3 w-3 text-zinc-400" />
-                          {formatAddedAt(job.postedAt)} ({formatAge(job.hoursAgo)})
-                        </span>
-                        <span>·</span>
-                        <a
-                          href={job.applyUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          onClick={(e) => e.stopPropagation()}
-                          className="inline-flex items-center gap-1 font-mono text-[11px] font-medium text-zinc-700 underline decoration-zinc-300 underline-offset-2 hover:text-zinc-950"
-                        >
-                          Source: {job.sourceName}
-                          <ExternalLink className="h-2.5 w-2.5" />
-                        </a>
-                      </div>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setSelectedJob(job);
+                        }}
+                        className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-zinc-950 px-4 py-2 text-xs font-medium text-white transition hover:bg-zinc-800"
+                      >
+                        <Sparkles className="h-3.5 w-3.5" />
+                        Direct Pitch
+                      </button>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setSelectedJob(job);
-                      }}
-                      className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-zinc-950 px-4 py-2 text-xs font-medium text-white transition hover:bg-zinc-800"
-                    >
-                      <Sparkles className="h-3.5 w-3.5" />
-                      Direct Pitch
-                    </button>
+                    {isPrompting && (
+                      <CardApplyPrompt
+                        onConfirm={() => handleMarkApplied(job)}
+                        onDismiss={() => setPromptingJobId(null)}
+                      />
+                    )}
                   </div>
-                </div>
-              ))}
+                );
+              })}
 
               {/* Soft Login Gate after Top 5 Matches */}
               {!userEmail && matchResult.matches.length > 5 && (
@@ -687,6 +1231,7 @@ export function RadarClient() {
             <div className="rounded-2xl border border-rose-200 bg-white py-14 text-center">
               <p className="text-sm font-medium text-zinc-800">{fetchError}</p>
               <button
+                type="button"
                 onClick={() => fetchJobs(false, 0)}
                 className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-zinc-950 px-5 py-2 text-xs font-medium text-white hover:bg-zinc-800"
               >
@@ -698,102 +1243,24 @@ export function RadarClient() {
               <RefreshCw className="mx-auto h-5 w-5 animate-spin text-zinc-900" />
               <p className="mt-3">Syncing live roles across 200+ portals...</p>
             </div>
-          ) : jobsList.length > 0 ? (
+          ) : displayedJobs.length > 0 ? (
             <>
-              {jobsList.map((job) => (
-                <div
-                  key={job.id}
-                  onClick={() => setSelectedJob(job)}
-                  className="group cursor-pointer rounded-2xl border border-zinc-200/90 bg-white p-4 sm:p-5 transition hover:border-zinc-400 hover:shadow-md hover:shadow-zinc-900/[0.04]"
-                >
-                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="inline-flex items-center gap-2 text-sm font-semibold text-zinc-950">
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img
-                            src={`https://www.google.com/s2/favicons?domain=${job.startup.domain}&sz=64`}
-                            alt={job.startup.name}
-                            className="h-4 w-4 rounded object-contain"
-                          />
-                          {job.startup.name}
-                        </span>
-                      <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 font-mono text-[11px] font-medium text-emerald-800">
-                        {job.startup.fundingAmount}
-                      </span>
-                      <span className="rounded-full bg-zinc-100 px-2.5 py-0.5 text-[11px] font-medium text-zinc-700">
-                        {job.roleFunction}
-                      </span>
-                      <span className="rounded-full bg-zinc-50 border border-zinc-200/80 px-2.5 py-0.5 text-[11px] text-zinc-500">
-                        {job.startup.sector}
-                      </span>
-                      {job.startup.h1bVerified && (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-sky-50 border border-sky-200 px-2 py-0.5 text-[11px] font-medium text-sky-700">
-                          <ShieldCheck className="h-3 w-3" /> H-1B
-                        </span>
-                      )}
-                      {job.isFresh24h && (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 font-mono text-[11px] font-medium text-amber-800">
-                          <Zap className="h-3 w-3" /> {formatAge(job.hoursAgo)}
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="mt-1.5 flex flex-wrap items-center gap-2">
-                      <h3 className="text-base font-semibold text-zinc-900 group-hover:text-zinc-950">
-                        {job.title}
-                      </h3>
-                      {job.salaryRange && (
-                        <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-emerald-800">
-                          {job.salaryRange}
-                        </span>
-                      )}
-                      {job.experienceYears && (
-                        <span className="rounded-full border border-zinc-200 bg-zinc-100 px-2.5 py-0.5 font-mono text-[11px] font-medium text-zinc-700">
-                          {job.experienceYears}
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-500">
-                      <span>{job.location}</span>
-                      <span>·</span>
-                      <span className="font-medium text-zinc-700">{job.workMode}</span>
-                      <span>·</span>
-                      <span className="inline-flex items-center gap-1 font-mono text-[11px] text-zinc-600">
-                        <Clock className="h-3 w-3 text-zinc-400" />
-                        {formatAddedAt(job.postedAt)} ({formatAge(job.hoursAgo)})
-                      </span>
-                      <span>·</span>
-                      <a
-                        href={job.applyUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        onClick={(e) => e.stopPropagation()}
-                        className="inline-flex items-center gap-1 font-mono text-[11px] font-medium text-zinc-700 underline decoration-zinc-300 underline-offset-2 hover:text-zinc-950"
-                      >
-                        Source: {job.sourceName}
-                        <ExternalLink className="h-2.5 w-2.5" />
-                      </a>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setSelectedJob(job);
-                      }}
-                      className="inline-flex items-center gap-1.5 rounded-full border border-zinc-200 bg-zinc-50 px-4 py-2 text-xs font-medium text-zinc-900 transition group-hover:border-zinc-950 group-hover:bg-zinc-950 group-hover:text-white"
-                    >
-                      <Sparkles className="h-3.5 w-3.5" />
-                      Direct Pitch
-                    </button>
-                  </div>
-                  </div>
-                </div>
-              ))}
+              {displayedJobs.map((job) => {
+                const isApplied = isJobApplied(appliedJobs, job.id);
+                return (
+                  <JobCard
+                    key={job.id}
+                    job={job}
+                    applied={isApplied}
+                    prompting={promptingJobId === job.id && !isApplied}
+                    onSelect={() => setSelectedJob(job)}
+                    onSourceClick={(e) => handleCardSourceClick(e, job)}
+                    onConfirmApplied={() => handleMarkApplied(job)}
+                    onDismissPrompt={() => setPromptingJobId(null)}
+                    onUnmarkApplied={() => handleUnmarkApplied(job.id)}
+                  />
+                );
+              })}
               {data?.hasMore && (
                 <div className="pt-4 text-center">
                   <button
@@ -819,12 +1286,14 @@ export function RadarClient() {
               </p>
               <div className="mt-4 flex items-center justify-center gap-2">
                 <button
+                  type="button"
                   onClick={resetAllFilters}
                   className="inline-flex items-center gap-1.5 rounded-full border border-zinc-300 bg-white px-4 py-2 text-xs font-medium text-zinc-800 hover:border-zinc-500"
                 >
                   Reset Filters
                 </button>
                 <button
+                  type="button"
                   onClick={() => setAlertOpen(true)}
                   className="inline-flex items-center gap-1.5 rounded-full bg-zinc-950 px-4 py-2 text-xs font-medium text-white hover:bg-zinc-800"
                 >
@@ -836,7 +1305,14 @@ export function RadarClient() {
         </div>
 
         {/* Direct Pitch Drawer */}
-        <BackdoorDrawer job={selectedJob} onClose={() => setSelectedJob(null)} />
+        <BackdoorDrawer
+          job={selectedJob}
+          onClose={() => setSelectedJob(null)}
+          appliedJobs={appliedJobs}
+          onMarkApplied={handleMarkApplied}
+          onUnmarkApplied={handleUnmarkApplied}
+          userEmail={userEmail}
+        />
 
         {/* 30-Min Alert Modal */}
         <AlertModal
@@ -858,6 +1334,240 @@ export function RadarClient() {
           onClose={() => setAuthOpen(false)}
           title="Unlock all your personalized matches"
         />
+      </div>
+    </div>
+  );
+}
+
+interface CardApplyPromptProps {
+  onConfirm: () => void;
+  onDismiss: () => void;
+}
+
+function CardApplyPrompt({ onConfirm, onDismiss }: CardApplyPromptProps) {
+  return (
+    <div
+      onClick={(e) => e.stopPropagation()}
+      className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs"
+    >
+      <span className="font-semibold text-emerald-950">Did you apply to this post?</span>
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          onClick={onConfirm}
+          className="inline-flex items-center gap-1 rounded-full bg-emerald-700 px-3 py-1 text-xs font-medium text-white hover:bg-emerald-800"
+        >
+          <Check className="h-3 w-3" /> Yes, mark as applied
+        </button>
+        <button
+          type="button"
+          onClick={onDismiss}
+          className="rounded-full border border-emerald-300 bg-white px-3 py-1 text-xs font-medium text-emerald-900 hover:bg-emerald-100"
+        >
+          Not yet
+        </button>
+      </div>
+    </div>
+  );
+}
+
+interface JobCardProps {
+  job: JobOpportunity;
+  applied: boolean;
+  prompting: boolean;
+  onSelect: () => void;
+  onSourceClick: (e: React.MouseEvent) => void;
+  onConfirmApplied: () => void;
+  onDismissPrompt: () => void;
+  onUnmarkApplied: () => void;
+}
+
+function JobCard({
+  job,
+  applied,
+  prompting,
+  onSelect,
+  onSourceClick,
+  onConfirmApplied,
+  onDismissPrompt,
+  onUnmarkApplied,
+}: JobCardProps) {
+  return (
+    <div
+      onClick={onSelect}
+      className="group cursor-pointer rounded-2xl border border-zinc-200/90 bg-white p-4 sm:p-5 transition hover:border-zinc-400 hover:shadow-md hover:shadow-zinc-900/[0.04]"
+    >
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-2 text-sm font-semibold text-zinc-950">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={`https://www.google.com/s2/favicons?domain=${job.startup.domain}&sz=64`}
+                alt={job.startup.name}
+                className="h-4 w-4 rounded object-contain"
+              />
+              {job.startup.name}
+            </span>
+            <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 font-mono text-[11px] font-medium text-emerald-800">
+              {job.startup.fundingAmount}
+            </span>
+            <span className="rounded-full bg-zinc-100 px-2.5 py-0.5 text-[11px] font-medium text-zinc-700">
+              {job.roleFunction}
+            </span>
+            <span className="rounded-full border border-zinc-200/80 bg-zinc-50 px-2.5 py-0.5 text-[11px] text-zinc-500">
+              {job.startup.sector}
+            </span>
+            {job.isInternship && (
+              <span className="rounded-full border border-violet-200 bg-violet-50 px-2 py-0.5 text-[11px] font-medium text-violet-800">
+                Intern
+              </span>
+            )}
+            {job.isNewGrad && (
+              <span className="rounded-full border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[11px] font-medium text-indigo-800">
+                New Grad
+              </span>
+            )}
+            {!job.isInternship && !job.isNewGrad && job.isEntryLevel && (
+              <span className="rounded-full border border-teal-200 bg-teal-50 px-2 py-0.5 text-[11px] font-medium text-teal-800">
+                Entry
+              </span>
+            )}
+            {job.startup.h1bVerified && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[11px] font-medium text-sky-700">
+                <ShieldCheck className="h-3 w-3" /> H-1B Verified Sponsor
+              </span>
+            )}
+            {job.optFriendly && !job.requiresUsCitizenship && (
+              <span className="rounded-full border border-cyan-200 bg-cyan-50 px-2 py-0.5 text-[11px] font-medium text-cyan-800">
+                OPT / Intern Friendly
+              </span>
+            )}
+            {job.isFresh24h && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 font-mono text-[11px] font-medium text-amber-800">
+                <Zap className="h-3 w-3" /> {formatAge(job.hoursAgo)}
+              </span>
+            )}
+            {applied && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-emerald-300 bg-emerald-100 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-900">
+                <CheckCircle2 className="h-3 w-3" /> Applied
+              </span>
+            )}
+          </div>
+
+          <div className="mt-1.5 flex flex-wrap items-center gap-2">
+            <h3 className="text-base font-semibold text-zinc-900 group-hover:text-zinc-950">
+              {job.title}
+            </h3>
+            {job.salaryRange && (
+              <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-emerald-800">
+                {job.salaryRange}
+              </span>
+            )}
+            {job.experienceYears && (
+              <span className="rounded-full border border-zinc-200 bg-zinc-100 px-2.5 py-0.5 font-mono text-[11px] font-medium text-zinc-700">
+                {job.experienceYears}
+              </span>
+            )}
+          </div>
+
+          <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-500">
+            <span>{job.location}</span>
+            <span>·</span>
+            <span className="font-medium text-zinc-700">{job.workMode}</span>
+            <span>·</span>
+            <span className="inline-flex items-center gap-1 font-mono text-[11px] text-zinc-600">
+              <Clock className="h-3 w-3 text-zinc-400" />
+              {formatAddedAt(job.postedAt)} ({formatAge(job.hoursAgo)})
+            </span>
+            <span>·</span>
+            <a
+              href={job.applyUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={onSourceClick}
+              className="inline-flex items-center gap-1 font-mono text-[11px] font-medium text-zinc-700 underline decoration-zinc-300 underline-offset-2 hover:text-zinc-950"
+            >
+              Source: {job.sourceName}
+              <ExternalLink className="h-2.5 w-2.5" />
+            </a>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          {applied && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onUnmarkApplied();
+              }}
+              className="rounded-full border border-zinc-200 bg-white px-3 py-2 text-[11px] font-medium text-zinc-600 hover:border-zinc-400 hover:text-zinc-950"
+            >
+              Unmark
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onSelect();
+            }}
+            className="inline-flex items-center gap-1.5 rounded-full border border-zinc-200 bg-zinc-50 px-4 py-2 text-xs font-medium text-zinc-900 transition group-hover:border-zinc-950 group-hover:bg-zinc-950 group-hover:text-white"
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            Direct Pitch
+          </button>
+        </div>
+      </div>
+
+      {prompting && (
+        <CardApplyPrompt onConfirm={onConfirmApplied} onDismiss={onDismissPrompt} />
+      )}
+    </div>
+  );
+}
+
+function AppliedRecordFallbackCard({
+  record,
+  onUnmark,
+}: {
+  record: AppliedJobRecord;
+  onUnmark: () => void;
+}) {
+  return (
+    <div className="rounded-2xl border border-emerald-200/80 bg-white p-4 sm:p-5">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-sm font-semibold text-zinc-950">{record.company}</span>
+            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-300 bg-emerald-100 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-900">
+              <CheckCircle2 className="h-3 w-3" /> Applied
+            </span>
+            <span className="font-mono text-[11px] text-zinc-500">
+              Saved {formatAppliedDate(record.appliedAt)}
+            </span>
+          </div>
+          <h3 className="mt-1.5 text-base font-semibold text-zinc-900">{record.title}</h3>
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          <button
+            type="button"
+            onClick={onUnmark}
+            className="rounded-full border border-zinc-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-600 hover:border-zinc-400 hover:text-zinc-950"
+          >
+            Unmark
+          </button>
+          <a
+            href={record.applyUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 rounded-full bg-zinc-950 px-4 py-2 text-xs font-medium text-white hover:bg-zinc-800"
+          >
+            Open Original Post
+            <ExternalLink className="h-3.5 w-3.5" />
+          </a>
+        </div>
       </div>
     </div>
   );

@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ArrowRight, Crown, LogOut } from "lucide-react";
+import { ArrowRight, Crown, LogOut, Sparkles } from "lucide-react";
 import { getSupabaseBrowser } from "@/lib/supabase-browser";
 import { AuthModal } from "./AuthModal";
 
@@ -66,9 +66,15 @@ export function Navbar() {
             </span>
           </Link>
 
-          <nav className="hidden md:flex items-center gap-8 text-sm text-zinc-600">
+          <nav className="hidden md:flex items-center gap-7 text-sm text-zinc-600">
             <Link href="/#how-it-works" className="hover:text-zinc-950 transition">
               How it works
+            </Link>
+            <Link href="/radar?level=intern" className="hover:text-zinc-950 transition">
+              Interns &amp; New Grad
+            </Link>
+            <Link href="/radar?opt=1&h1b=1" className="hover:text-zinc-950 transition">
+              OPT / H-1B
             </Link>
             <Link href="/#pricing" className="hover:text-zinc-950 transition">
               Pricing
@@ -84,7 +90,7 @@ export function Navbar() {
             </Link>
           </nav>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2">
             <Link
               href="/#pricing"
               className="md:hidden text-xs font-medium text-zinc-700 hover:text-zinc-950 transition"
@@ -93,21 +99,27 @@ export function Navbar() {
             </Link>
 
             {userEmail ? (
-              <div className="inline-flex items-center gap-2 rounded-full border border-zinc-200 bg-zinc-50 py-1 pl-1.5 pr-3 text-xs text-zinc-800">
+              <div className="inline-flex items-center gap-2 rounded-full border border-zinc-200 bg-zinc-50 py-1 pl-1.5 pr-2.5 text-xs text-zinc-800">
                 <span className="flex h-6 w-6 items-center justify-center rounded-full bg-zinc-950 font-serif text-xs text-white">
                   {(userName || "S").charAt(0).toUpperCase()}
                 </span>
-                <span className="max-w-[110px] truncate font-medium text-zinc-900">
+                <span className="max-w-[96px] truncate font-medium text-zinc-900">
                   {userName || "Member"}
                 </span>
                 {userPlan === "free" ? (
-                  <Link
-                    href="/#pricing"
-                    title="Upgrade to Pro"
-                    className="rounded-full border border-zinc-300 bg-white px-2 py-0.5 font-mono text-[10px] font-medium text-zinc-600 hover:border-zinc-950 hover:text-zinc-950"
-                  >
-                    Free
-                  </Link>
+                  <>
+                    <span className="rounded-full border border-zinc-200 bg-white px-2 py-0.5 font-mono text-[10px] font-medium text-zinc-500">
+                      Free
+                    </span>
+                    <Link
+                      href="/#pricing"
+                      title="Upgrade to First-Mover Pro or 60-Day Sprint"
+                      className="inline-flex items-center gap-1 rounded-full bg-zinc-950 px-2.5 py-0.5 font-mono text-[10px] font-semibold text-white transition hover:bg-zinc-800"
+                    >
+                      <Sparkles className="h-2.5 w-2.5 text-amber-300" />
+                      Upgrade
+                    </Link>
+                  </>
                 ) : (
                   <span className="inline-flex items-center gap-1 rounded-full bg-emerald-600 px-2 py-0.5 font-mono text-[10px] font-semibold text-white">
                     <Crown className="h-2.5 w-2.5" />
@@ -131,6 +143,16 @@ export function Navbar() {
               >
                 Sign in
               </button>
+            )}
+
+            {isRadar && !userEmail && (
+              <Link
+                href="/#pricing"
+                className="hidden sm:inline-flex items-center gap-1.5 rounded-full bg-zinc-950 px-3.5 py-2 text-xs font-medium text-white shadow-sm transition hover:bg-zinc-800"
+              >
+                <Sparkles className="h-3.5 w-3.5 text-amber-300" />
+                Upgrade Pro
+              </Link>
             )}
 
             {!isRadar && (

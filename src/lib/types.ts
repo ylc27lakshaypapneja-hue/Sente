@@ -9,6 +9,15 @@ export type RoleFunction =
   | "Partnerships & CS"
   | "Finance, Legal & People";
 
+export type ExperienceLevel = "intern" | "new-grad" | "entry" | "mid" | "senior";
+
+export type PitchTemplateId =
+  | "operator"
+  | "student"
+  | "new-grad"
+  | "opt-h1b"
+  | "teardown";
+
 export interface StartupProfile {
   slug: string;
   name: string;
@@ -64,6 +73,14 @@ export interface JobOpportunity {
   isFresh24h: boolean;
   startup: StartupProfile;
   decisionMaker: DecisionMaker;
+  experienceLevel?: ExperienceLevel;
+  isInternship?: boolean;
+  isNewGrad?: boolean;
+  isEntryLevel?: boolean;
+  minExperienceYears?: number;
+  maxExperienceYears?: number;
+  requiresUsCitizenship?: boolean;
+  optFriendly?: boolean;
 }
 
 export interface AlertWatcher {
@@ -87,6 +104,7 @@ export interface PitchRequest {
   candidateName?: string;
   channel: "email" | "linkedin";
   recipientName?: string;
+  templateId?: PitchTemplateId;
 }
 
 export interface PitchResponse {
@@ -94,4 +112,15 @@ export interface PitchResponse {
   body: string;
   source: "gemini" | "template";
   hookUsed: string;
+  templateId?: PitchTemplateId;
+  templateLabel?: string;
+}
+
+export interface AppliedJobRecord {
+  jobId: string;
+  title: string;
+  company: string;
+  applyUrl: string;
+  appliedAt: string;
+  status: "applied" | "interviewing" | "archived";
 }

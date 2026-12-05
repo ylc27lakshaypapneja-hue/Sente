@@ -1,6 +1,12 @@
 import { FUNDED_STARTUPS } from "./startups";
 import { inferDecisionMaker } from "./decision-maker";
-import { JobOpportunity, RoleFunction, StartupProfile, WorkMode } from "./types";
+import {
+  ExperienceLevel,
+  JobOpportunity,
+  RoleFunction,
+  StartupProfile,
+  WorkMode,
+} from "./types";
 
 interface CacheEntry {
   jobs: JobOpportunity[];
@@ -11,20 +17,20 @@ interface CacheEntry {
 const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes fresh cloud cache
 let memoryCache: CacheEntry | null = null;
 
-function isEngineeringRole(title: string, department: string): boolean {
+export function isEngineeringRole(title: string, department: string): boolean {
   const t = title.toLowerCase();
   const d = department.toLowerCase();
 
   // Ruthlessly exclude ANY engineering, technical, science, or architecture title
   const strictTechTitle =
-    /\b(engineer|engineering|developer|scientist|researcher|architect|devops|sre|swe|fde|programmer|technician|sysadmin|infrastructure|hardware|firmware|embedded|compiler|kernel|mlops|data science|data analyst|analytics engineer|quantitative|quant|it support|helpdesk|network|cybersecurity|infosec|security|qa|quality assurance|test automation|robotics|physicist|biologist|chemist|machinist|electrician|mechanic|technologist)\b/i;
+    /\b(engineer|engineering|developer|scientist|researcher|architect|devops|sre|swe|fde|programmer|technician|sysadmin|infrastructure|hardware|firmware|embedded|compiler|kernel|mlops|data science|data analyst|analytics engineer|quantitative|quant|it support|helpdesk|network|cybersecurity|infosec|security|qa|quality assurance|test automation|robotics|physicist|biologist|chemist|machinist|electrician|mechanic|technologist|member of technical staff)\b|\b(?:ml|ai|applied|machine learning|llm|nlp|cv|robotics|systems|security|software|data|quant(?:itative)?|scientific|bio|chem|physics)\s+research(?:\s+intern)?\b|\bresearch\s+(?:scientist|engineer|developer)\s*(?:intern)?\b/i;
 
   if (strictTechTitle.test(t)) return true;
 
   // Also exclude roles inside pure engineering/research departments unless clearly PM/Design/GTM/Ops
   if (
     /\b(engineering|r&d|research|infrastructure|data science|machine learning)\b/i.test(d) &&
-    !/(product manager|designer|program manager|operations|chief of staff|recruiter|marketing|sales|partnerships)/i.test(
+    !/(product manager|product management|product design|product intern|design intern|designer|program manager|operations|chief of staff|recruiter|marketing|sales|partnerships)/i.test(
       t
     )
   ) {
@@ -40,21 +46,21 @@ export function classifyRoleFunction(title: string, department: string): RoleFun
 
   // Match on title FIRST so industry verticals like "Communications, Media" don't misclassify
   if (
-    /\b(account executive|sales|sdr|bdr|gtm|revenue|commercial|enterprise ae|mid-market|solutions consultant|deal desk|sales enablement|go-to-market|business development representative)\b/i.test(
+    /\b(account executive|sales|sdr|bdr|gtm|revenue|commercial|enterprise ae|mid-market|solutions consultant|deal desk|sales enablement|go-to-market|business development representative|bdr intern|sdr intern|sales intern|gtm intern)\b/i.test(
       t
     )
   ) {
     return "Sales & GTM";
   }
   if (
-    /\b(product manager|product lead|head of product|vp of product|product design|product designer|designer|ux|ui|brand design|creative director|copywriter|product management)\b/i.test(
+    /\b(product manager|associate product manager|apm|product lead|head of product|vp of product|product design|product designer|product intern|design intern|designer|ux|ui|brand design|creative director|copywriter|product management)\b/i.test(
       t
     )
   ) {
     return "Product & Design";
   }
   if (
-    /\b(marketing|growth|demand gen|content|public relations|pr|events|field marketing|community|social media|seo|brand|communications manager|head of communications|vp of communications)\b/i.test(
+    /\b(marketing|growth|growth intern|marketing intern|demand gen|content|public relations|pr|events|field marketing|community|social media|seo|brand|communications manager|head of communications|vp of communications)\b/i.test(
       t
     )
   ) {
@@ -68,7 +74,7 @@ export function classifyRoleFunction(title: string, department: string): RoleFun
     return "Partnerships & CS";
   }
   if (
-    /\b(finance|accounting|accountant|controller|fp&a|tax|treasury|payroll|legal|counsel|attorney|compliance|privacy|policy|people|recruiter|recruiting|talent|hr|human resources|workplace|sourcer|compensation|benefits)\b/i.test(
+    /\b(finance|accounting|accountant|controller|fp&a|tax|treasury|payroll|legal|counsel|attorney|compliance|privacy|policy|people|recruiter|recruiting|recruiting coordinator|talent|hr|human resources|workplace|sourcer|compensation|benefits)\b/i.test(
       t
     )
   ) {
@@ -104,7 +110,7 @@ function inferWorkMode(location: string, isRemoteFlag?: boolean, workplaceType?:
 
 const MAX_ROLE_AGE_HOURS = 45 * 24; // Strictly exclude any role older than 45 days
 
-function isUsFriendlyLocation(location: string, workMode: WorkMode, title = ""): boolean {
+export function isUsFriendlyLocation(location: string, workMode: WorkMode, title = ""): boolean {
   const loc = location.toLowerCase();
   const titleLower = title.toLowerCase();
 
@@ -113,7 +119,7 @@ function isUsFriendlyLocation(location: string, workMode: WorkMode, title = ""):
     /\b(uk|united kingdom|london|europe|emea|apac|india|bengaluru|bangalore|mumbai|delhi|hyderabad|singapore|berlin|munich|germany|paris|france|tokyo|japan|seoul|korea|sydney|melbourne|australia|anz|new zealand|dubai|uae|united arab emirates|turkey|istanbul|brazil|sao paulo|latam|mexico|argentina|colombia|canada|toronto|vancouver|montreal|spain|madrid|barcelona|italy|milan|netherlands|amsterdam|sweden|stockholm|ireland|dublin|israel|tel aviv|china|shanghai|beijing|hong kong|taiwan|poland|warsaw|switzerland|zurich|mena|middle east|dach|nordics|benelux|south africa|nigeria|kenya|philippines|manila)\b/i;
 
   // If location explicitly mentions US/a US city, keep it unless title explicitly targets a foreign market
-  const usMarkers = [
+  const usCityMarkers = [
     "united states",
     "usa",
     "u.s.",
@@ -134,29 +140,21 @@ function isUsFriendlyLocation(location: string, workMode: WorkMode, title = ""):
     "menlo park",
     "brooklyn",
     "bay area",
-    ", ca",
-    ", ny",
-    ", tx",
-    ", wa",
-    ", ma",
-    ", il",
-    ", co",
-    ", fl",
-    ", dc",
-    ", ga",
-    ", pa",
-    ", nc",
-    ", va",
-    ", nj",
     "north america",
     "americas",
   ];
 
+  const usStateRegex =
+    /,\s*(?:al|ak|az|ar|ca|co|ct|de|fl|ga|hi|id|il|in|ia|ks|ky|la|me|md|ma|mi|mn|ms|mo|mt|ne|nv|nh|nj|nm|ny|nc|nd|oh|ok|or|pa|ri|sc|sd|tn|tx|ut|vt|va|wa|wv|wi|wy|dc)\b/i;
+
   if (nonUsPattern.test(titleLower)) return false;
 
   const hasUsMarker =
-    usMarkers.some((m) => loc.includes(m)) || /\bus\b/i.test(loc);
+    usCityMarkers.some((m) => loc.includes(m)) ||
+    usStateRegex.test(loc) ||
+    /\bus\b/i.test(loc);
 
+  if (nonUsPattern.test(loc) && !hasUsMarker) return false;
   if (hasUsMarker) return true;
   if (nonUsPattern.test(loc)) return false;
   if (workMode === "Remote" && (!loc || loc === "remote")) return true;
@@ -188,7 +186,7 @@ function decodeHtmlText(html: string): string {
   return text;
 }
 
-function extractSalaryFromText(text: string): string | undefined {
+export function extractSalaryFromText(text: string): string | undefined {
   if (!text) return undefined;
 
   // Match USD annual salary ranges like $140,000 - $195,000, $190,000 — $230,000 USD, or $150,000 to $210,000
@@ -198,7 +196,7 @@ function extractSalaryFromText(text: string): string | undefined {
   if (fullMatch) {
     const min = Number(`${fullMatch[1]}${fullMatch[2]}`);
     const max = Number(`${fullMatch[3]}${fullMatch[4]}`);
-    if (min >= 45000 && max <= 950000 && max >= min) {
+    if (min >= 40000 && max <= 950000 && max >= min) {
       return `${formatUsdK(min)} – ${formatUsdK(max)}`;
     }
   }
@@ -210,7 +208,7 @@ function extractSalaryFromText(text: string): string | undefined {
   if (adjacentMatch) {
     const min = Number(`${adjacentMatch[1]}${adjacentMatch[2]}`);
     const max = Number(`${adjacentMatch[3]}${adjacentMatch[4]}`);
-    if (min >= 45000 && max <= 950000 && max >= min) {
+    if (min >= 40000 && max <= 950000 && max >= min) {
       return `${formatUsdK(min)} – ${formatUsdK(max)}`;
     }
   }
@@ -221,25 +219,60 @@ function extractSalaryFromText(text: string): string | undefined {
   if (kMatch) {
     const min = Number(kMatch[1]);
     const max = Number(kMatch[2]);
-    if (min >= 45 && max <= 950 && max >= min) {
+    if (min >= 40 && max <= 950 && max >= min) {
       return `$${min}K – $${max}K`;
     }
   }
+
+  // Explicit hourly USD range (e.g., "$28 - $45/hr", "$25–$35 per hour")
+  const hourlyRangeMatch = text.match(
+    /\$\s?(\d{2,3})(?:\.\d{1,2})?(?:\s*(?:\/hr|\/hour|per\s+hour|an\s+hour))?\s*(?:-|–|—|to)\s*\$?\s?(\d{2,3})(?:\.\d{1,2})?\s*(?:\/hr|\/hour|per\s+hour|an\s+hour|hourly)\b/i
+  );
+  if (hourlyRangeMatch) {
+    const min = Number(hourlyRangeMatch[1]);
+    const max = Number(hourlyRangeMatch[2]);
+    if (min >= 15 && max <= 200 && max >= min) {
+      return `$${min} – $${max}/hr`;
+    }
+  }
+
+  // Explicit single hourly USD rate (e.g., "$30/hr", "$35 per hour")
+  const hourlySingleMatch = text.match(
+    /\$\s?(\d{2,3})(?:\.\d{1,2})?\s*(?:\/hr|\/hour|per\s+hour|an\s+hour|hourly)\b/i
+  );
+  if (hourlySingleMatch) {
+    const rate = Number(hourlySingleMatch[1]);
+    if (rate >= 15 && rate <= 200) {
+      return `$${rate}/hr`;
+    }
+  }
+
   return undefined;
 }
 
-function extractExperienceFromText(text: string): string | undefined {
+export function extractExperienceFromText(text: string): string | undefined {
   if (!text) return undefined;
 
-  // Match ranges like "3-5 years", "5–8+ yrs", "4 to 6 years"
+  // Match ranges like "0-2 years", "3-5 years", "5–8+ yrs", "4 to 6 years"
   const rangeMatch = text.match(
     /\b(\d{1,2})\s*(?:-|–|—|to)\s*(\d{1,2})\+?\s*(?:years?|yrs?)\b/i
   );
   if (rangeMatch) {
     const min = Number(rangeMatch[1]);
     const max = Number(rangeMatch[2]);
-    if (min >= 1 && max <= 20 && max > min) {
+    if (min >= 0 && max <= 20 && max > min) {
       return `${min}–${max} yrs`;
+    }
+  }
+
+  // Match "up to 2 years", "under 3 years", "maximum of 2 years"
+  const upToMatch = text.match(
+    /(?:up to|under|max(?:imum)?(?: of)?)\s+(\d{1,2})\s*(?:years?|yrs?)\b/i
+  );
+  if (upToMatch) {
+    const max = Number(upToMatch[1]);
+    if (max >= 1 && max <= 5) {
+      return `0–${max} yrs`;
     }
   }
 
@@ -264,19 +297,197 @@ function extractExperienceFromText(text: string): string | undefined {
   return undefined;
 }
 
+export interface JobSignalClassification {
+  experienceLevel: ExperienceLevel;
+  isInternship: boolean;
+  isNewGrad: boolean;
+  isEntryLevel: boolean;
+  minExperienceYears?: number;
+  maxExperienceYears?: number;
+  requiresUsCitizenship: boolean;
+  optFriendly: boolean;
+}
+
+export function classifyJobSignals(
+  title: string,
+  plainText: string,
+  startup: StartupProfile,
+  experienceYears?: string
+): JobSignalClassification {
+  const isSeniorTitle =
+    /\b(senior|sr\.?|staff|principal|lead|director|vp|head of|chief)\b/i.test(title);
+
+  let minExperienceYears: number | undefined;
+  let maxExperienceYears: number | undefined;
+  if (experienceYears) {
+    const rangeMatch = experienceYears.match(/(\d{1,2})\s*[–-]\s*(\d{1,2})/);
+    if (rangeMatch) {
+      minExperienceYears = Number(rangeMatch[1]);
+      maxExperienceYears = Number(rangeMatch[2]);
+    } else {
+      const plusMatch = experienceYears.match(/(\d{1,2})\+/);
+      if (plusMatch) {
+        minExperienceYears = Number(plusMatch[1]);
+      }
+    }
+  }
+
+  const isInternship =
+    /\b(intern|internship|co-op|coop|summer analyst|fellowship|apprentice)\b/i.test(title);
+
+  const isCampusRecruiterTitle =
+    /\b(?:campus|university|early[- ]career|early[- ]talent)\s+recruit(?:er|ing|ment)\b/i.test(
+      title
+    );
+  const titleNewGrad =
+    !isCampusRecruiterTitle &&
+    /\b(new grad|new graduate|recent grad|university grad|early career|class of 202[5-8]|associate product manager|apm|rotational)\b/i.test(
+      title
+    );
+  const bodyNewGrad =
+    !isSeniorTitle &&
+    !isCampusRecruiterTitle &&
+    (minExperienceYears === undefined || minExperienceYears <= 2) &&
+    /\b(new grad|new graduate|recent grad|university grad|early career|class of 202[5-8]|rotational)\b/i.test(
+      plainText
+    );
+  const isNewGrad = titleNewGrad || bodyNewGrad;
+
+  const isAssociateEntryTitle =
+    /\bassociate\b/i.test(title) &&
+    !/\b(associate\s+(?:director|vp|partner|general counsel))\b/i.test(title) &&
+    !isSeniorTitle;
+
+  const isEntryTitle =
+    !isSeniorTitle &&
+    !/\bmanager\b/i.test(title) &&
+    /\b(junior|entry[- ]level|coordinator|sdr|bdr|sales development|business development representative)\b/i.test(
+      title
+    );
+
+  const isEarlyExpByYears =
+    minExperienceYears !== undefined &&
+    minExperienceYears <= 2 &&
+    !isSeniorTitle &&
+    !/\bmanager\b/i.test(title);
+
+  const isEntryLevel =
+    isInternship || isNewGrad || isEntryTitle || isAssociateEntryTitle || isEarlyExpByYears;
+
+  let experienceLevel: ExperienceLevel;
+  if (isInternship) {
+    experienceLevel = "intern";
+  } else if (isNewGrad) {
+    experienceLevel = "new-grad";
+  } else if (isEntryLevel) {
+    experienceLevel = "entry";
+  } else if (isSeniorTitle || (minExperienceYears ?? 0) >= 6) {
+    experienceLevel = "senior";
+  } else {
+    experienceLevel = "mid";
+  }
+
+  const requiresUsCitizenship =
+    /\b(u\.?s\.?\s+citizen(?:ship)?\s+(?:required|only)|must be a u\.?s\.?\s+citizen|u\.?s\.?\s+persons?\s+only|security clearance|ts\/sci|itar|export control|no visa sponsorship|will not sponsor|does not sponsor|do not sponsor|unable to sponsor|cannot sponsor|cannot provide visa sponsorship|cannot offer visa sponsorship|not able to sponsor|no sponsorship|without sponsorship|without visa sponsorship|without work sponsorship|sponsorship is not available|sponsorship not available|don['’]t sponsor|doesn['’]t sponsor|won['’]t sponsor)\b/i.test(
+      plainText
+    );
+
+  const optFriendly =
+    !requiresUsCitizenship &&
+    (startup.h1bVerified ||
+      isInternship ||
+      isNewGrad ||
+      /\b(opt|cpt|visa sponsorship|sponsorship available)\b/i.test(plainText));
+
+  return {
+    experienceLevel,
+    isInternship,
+    isNewGrad,
+    isEntryLevel,
+    minExperienceYears,
+    maxExperienceYears,
+    requiresUsCitizenship,
+    optFriendly,
+  };
+}
+
+export function deduplicateJobs(jobs: JobOpportunity[]): JobOpportunity[] {
+  const dedupedMap = new Map<
+    string,
+    { job: JobOpportunity; extraLocations: Set<string> }
+  >();
+
+  for (const rawJob of jobs) {
+    const job: JobOpportunity = { ...rawJob };
+    const key = `${job.startup.slug}::${job.title.trim().toLowerCase()}`;
+    const existing = dedupedMap.get(key);
+    if (!existing) {
+      dedupedMap.set(key, { job, extraLocations: new Set() });
+    } else {
+      if (job.location && job.location !== existing.job.location) {
+        existing.extraLocations.add(job.location);
+      }
+      // Keep freshest timestamp and fill salary/experience if missing on the primary copy
+      if (job.hoursAgo < existing.job.hoursAgo) {
+        existing.job.hoursAgo = job.hoursAgo;
+        existing.job.postedAt = job.postedAt;
+        existing.job.isFresh24h = job.isFresh24h;
+      }
+      if (!existing.job.salaryRange && job.salaryRange) {
+        existing.job.salaryRange = job.salaryRange;
+      }
+      if (!existing.job.experienceYears && job.experienceYears) {
+        existing.job.experienceYears = job.experienceYears;
+        existing.job.minExperienceYears = job.minExperienceYears;
+        existing.job.maxExperienceYears = job.maxExperienceYears;
+      }
+      existing.job.isEntryLevel = Boolean(existing.job.isEntryLevel || job.isEntryLevel);
+      existing.job.isInternship = Boolean(existing.job.isInternship || job.isInternship);
+      existing.job.isNewGrad = Boolean(existing.job.isNewGrad || job.isNewGrad);
+      existing.job.optFriendly = Boolean(existing.job.optFriendly || job.optFriendly);
+      existing.job.requiresUsCitizenship = Boolean(
+        existing.job.requiresUsCitizenship && job.requiresUsCitizenship
+      );
+      if (existing.job.isInternship) {
+        existing.job.experienceLevel = "intern";
+      } else if (existing.job.isNewGrad && existing.job.experienceLevel !== "intern") {
+        existing.job.experienceLevel = "new-grad";
+      } else if (
+        existing.job.isEntryLevel &&
+        existing.job.experienceLevel !== "intern" &&
+        existing.job.experienceLevel !== "new-grad"
+      ) {
+        existing.job.experienceLevel = "entry";
+      }
+    }
+  }
+
+  return Array.from(dedupedMap.values()).map(({ job, extraLocations }) => {
+    if (extraLocations.size > 0) {
+      return {
+        ...job,
+        location: `${job.location} (+${extraLocations.size} more)`,
+      };
+    }
+    return job;
+  });
+}
+
 function computeHoursAgo(isoDate: string): number {
   const ts = Date.parse(isoDate);
   if (Number.isNaN(ts)) return 48;
   return Math.max(0.2, Number(((Date.now() - ts) / (1000 * 60 * 60)).toFixed(1)));
 }
 
+const ATS_FETCH_INIT = {
+  headers: { "User-Agent": "SenteRadar/1.0" },
+  next: { revalidate: 900 },
+} as RequestInit;
+
 async function fetchAshbyJobs(startup: StartupProfile): Promise<JobOpportunity[]> {
   const res = await fetch(
     `https://api.ashbyhq.com/posting-api/job-board/${startup.atsSlug}?includeCompensation=true`,
-    {
-      headers: { "User-Agent": "SenteRadar/1.0" },
-      next: { revalidate: 900 },
-    }
+    ATS_FETCH_INIT
   );
   if (!res.ok) return [];
   const data = await res.json();
@@ -320,6 +531,7 @@ async function fetchAshbyJobs(startup: StartupProfile): Promise<JobOpportunity[]
     }
 
     const experienceYears = extractExperienceFromText(plainText);
+    const signals = classifyJobSignals(job.title, plainText, startup, experienceYears);
 
     mapped.push({
       id: `ashby:${startup.slug}:${job.id}`,
@@ -338,6 +550,7 @@ async function fetchAshbyJobs(startup: StartupProfile): Promise<JobOpportunity[]
       isFresh24h: hoursAgo <= 24,
       startup,
       decisionMaker: inferDecisionMaker(job.title, department, startup),
+      ...signals,
     });
   }
   return mapped;
@@ -346,10 +559,7 @@ async function fetchAshbyJobs(startup: StartupProfile): Promise<JobOpportunity[]
 async function fetchGreenhouseJobs(startup: StartupProfile): Promise<JobOpportunity[]> {
   const res = await fetch(
     `https://boards-api.greenhouse.io/v1/boards/${startup.atsSlug}/jobs?content=true`,
-    {
-      headers: { "User-Agent": "SenteRadar/1.0" },
-      next: { revalidate: 900 },
-    }
+    ATS_FETCH_INIT
   );
   if (!res.ok) return [];
   const data = await res.json();
@@ -370,6 +580,7 @@ async function fetchGreenhouseJobs(startup: StartupProfile): Promise<JobOpportun
     const plainText = job.content ? decodeHtmlText(String(job.content)) : "";
     const salaryRange = extractSalaryFromText(plainText);
     const experienceYears = extractExperienceFromText(plainText);
+    const signals = classifyJobSignals(job.title, plainText, startup, experienceYears);
 
     mapped.push({
       id: `gh:${startup.slug}:${job.id}`,
@@ -388,16 +599,17 @@ async function fetchGreenhouseJobs(startup: StartupProfile): Promise<JobOpportun
       isFresh24h: hoursAgo <= 24,
       startup,
       decisionMaker: inferDecisionMaker(job.title, department, startup),
+      ...signals,
     });
   }
   return mapped;
 }
 
 async function fetchLeverJobs(startup: StartupProfile): Promise<JobOpportunity[]> {
-  const res = await fetch(`https://api.lever.co/v0/postings/${startup.atsSlug}?mode=json`, {
-    headers: { "User-Agent": "SenteRadar/1.0" },
-    next: { revalidate: 900 },
-  });
+  const res = await fetch(
+    `https://api.lever.co/v0/postings/${startup.atsSlug}?mode=json`,
+    ATS_FETCH_INIT
+  );
   if (!res.ok) return [];
   const rawJobs = await res.json();
   if (!Array.isArray(rawJobs)) return [];
@@ -428,6 +640,7 @@ async function fetchLeverJobs(startup: StartupProfile): Promise<JobOpportunity[]
       salaryRange = extractSalaryFromText(plainText);
     }
     const experienceYears = extractExperienceFromText(plainText);
+    const signals = classifyJobSignals(job.text, plainText, startup, experienceYears);
 
     mapped.push({
       id: `lever:${startup.slug}:${job.id}`,
@@ -446,6 +659,7 @@ async function fetchLeverJobs(startup: StartupProfile): Promise<JobOpportunity[]
       isFresh24h: hoursAgo <= 24,
       startup,
       decisionMaker: inferDecisionMaker(job.text, department, startup),
+      ...signals,
     });
   }
   return mapped;
@@ -479,42 +693,7 @@ export async function getAllLiveJobs(forceRefresh = false): Promise<{
   }
 
   // Deduplicate multi-city identical postings (e.g., same company + same title across 7 US cities)
-  const dedupedMap = new Map<string, { job: JobOpportunity; extraLocations: Set<string> }>();
-  for (const job of results.flat()) {
-    const key = `${job.startup.slug}::${job.title.trim().toLowerCase()}`;
-    const existing = dedupedMap.get(key);
-    if (!existing) {
-      dedupedMap.set(key, { job, extraLocations: new Set() });
-    } else {
-      if (job.location && job.location !== existing.job.location) {
-        existing.extraLocations.add(job.location);
-      }
-      // Keep freshest timestamp and fill salary/experience if missing on the primary copy
-      if (job.hoursAgo < existing.job.hoursAgo) {
-        existing.job.hoursAgo = job.hoursAgo;
-        existing.job.postedAt = job.postedAt;
-        existing.job.isFresh24h = job.isFresh24h;
-      }
-      if (!existing.job.salaryRange && job.salaryRange) {
-        existing.job.salaryRange = job.salaryRange;
-      }
-      if (!existing.job.experienceYears && job.experienceYears) {
-        existing.job.experienceYears = job.experienceYears;
-      }
-    }
-  }
-
-  const allJobs: JobOpportunity[] = Array.from(dedupedMap.values()).map(
-    ({ job, extraLocations }) => {
-      if (extraLocations.size > 0) {
-        return {
-          ...job,
-          location: `${job.location} (+${extraLocations.size} more)`,
-        };
-      }
-      return job;
-    }
-  );
+  const allJobs = deduplicateJobs(results.flat());
 
   // Sort globally by freshest first
   allJobs.sort((a, b) => a.hoursAgo - b.hoursAgo);

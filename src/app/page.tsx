@@ -6,16 +6,23 @@ import Link from "next/link";
 import {
   ArrowRight,
   Bell,
+  Briefcase,
   Check,
   Clock,
   FileText,
+  Globe2,
+  GraduationCap,
   Loader2,
+  Mail,
   Search,
   Send,
+  ShieldCheck,
   Sparkles,
+  Zap,
 } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
 import { ResumeMatcherModal } from "@/components/ResumeMatcherModal";
+import { getSupabaseBrowser } from "@/lib/supabase-browser";
 
 const FLOATING_COMPANIES = [
   { name: "OpenAI", domain: "openai.com", pos: "top-14 left-[10%] -rotate-6" },
@@ -32,20 +39,74 @@ const FLOATING_COMPANIES = [
   { name: "ElevenLabs", domain: "elevenlabs.io", pos: "bottom-36 left-[20%] -rotate-6" },
 ];
 
+const SAMPLE_PITCHES = {
+  student: {
+    label: "College Student / Intern",
+    recipient: "Sarah Chen, Head of Product @ Harvey ($100M Series C)",
+    subject: "Harvey Series C + Product Management Intern (Summer)",
+    body: `Hi Sarah — congrats on Harvey's $100M Series C. With legal workflows scaling fast post-raise, I'd love to bring high-agency intern leverage to your Product team this summer. Last semester I shipped a 0→1 campus workflow tool used by 900+ students and ran 40+ user interviews. Open to a quick 10-min chat?`,
+  },
+  opt: {
+    label: "F-1 OPT / H-1B",
+    recipient: "David Kim, VP of Operations @ Ramp ($150M+ Series D)",
+    subject: "Ramp Strategy & Ops Associate — F-1 OPT Work Authorized",
+    body: `Hi David — congrats on Ramp's continued enterprise expansion. I'm currently work-authorized in the US on F-1 OPT (zero immediate sponsorship friction, and glad to see Ramp's verified H-1B track record long-term). With 2 yrs automating B2B finance ops, I'd love 10 mins to share how I can help your team scale.`,
+  },
+  operator: {
+    label: "GTM Operator",
+    recipient: "Alex Rivera, VP Sales @ Linear ($35M Series B)",
+    subject: "Linear Enterprise AE — post-Series B outbound ramp",
+    body: `Hi Alex — saw Linear's recent enterprise momentum following the Series B. I closed $1.4M ARR in developer-first SaaS last year selling directly to engineering leaders. Put together 3 quick outbound angles for Linear's mid-market push—open to a 10-min intro?`,
+  },
+} as const;
+
+type PreviewTab = keyof typeof SAMPLE_PITCHES;
+
 export default function HomePage() {
   const router = useRouter();
   const [searchInput, setSearchInput] = useState("");
   const [liveClock, setLiveClock] = useState("");
   const [checkoutPlan, setCheckoutPlan] = useState<"pro" | "sprint" | null>(null);
   const [resumeOpen, setResumeOpen] = useState(false);
+  const [userEmail, setUserEmail] = useState<string | null>(null);
+  const [previewTab, setPreviewTab] = useState<PreviewTab>("student");
+
+  useEffect(() => {
+    const supabase = getSupabaseBrowser();
+    if (!supabase) return;
+
+    supabase.auth.getUser().then(({ data }) => {
+      setUserEmail(data.user?.email ?? null);
+    });
+
+    const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => {
+      setUserEmail(session?.user?.email ?? null);
+    });
+
+    return () => {
+      sub.subscription.unsubscribe();
+    };
+  }, []);
 
   async function startCheckout(plan: "pro" | "sprint") {
     setCheckoutPlan(plan);
     try {
+      let emailToSend = userEmail;
+      if (!emailToSend) {
+        const supabase = getSupabaseBrowser();
+        if (supabase) {
+          const { data } = await supabase.auth.getUser();
+          emailToSend = data.user?.email ?? null;
+        }
+      }
+
       const res = await fetch("/api/checkout", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ plan }),
+        body: JSON.stringify({
+          plan,
+          email: emailToSend || undefined,
+        }),
       });
       const data = await res.json();
       if (data.checkoutUrl) {
@@ -70,9 +131,12 @@ export default function HomePage() {
         })
       );
     };
-    update();
+    const initialTimer = setTimeout(update, 0);
     const id = setInterval(update, 1000);
-    return () => clearInterval(id);
+    return () => {
+      clearTimeout(initialTimer);
+      clearInterval(id);
+    };
   }, []);
 
   function handleHeroSearch(e: React.FormEvent) {
@@ -91,6 +155,8 @@ export default function HomePage() {
     }
     router.push(`/radar?q=${encodeURIComponent(cleaned)}`);
   }
+
+  const activeSample = SAMPLE_PITCHES[previewTab];
 
   return (
     <div className="min-h-screen flex flex-col bg-white text-zinc-950">
@@ -121,11 +187,11 @@ export default function HomePage() {
             ))}
           </div>
 
-          <div className="relative mx-auto max-w-3xl px-4 py-24 text-center sm:px-6 sm:py-32">
+          <div className="relative mx-auto max-w-3xl px-4 py-20 text-center sm:px-6 sm:py-28">
             {/* Live pill */}
             <div className="inline-flex items-center gap-2 rounded-full border border-zinc-200/90 bg-white/90 px-3.5 py-1.5 text-xs font-medium text-zinc-700 shadow-sm backdrop-blur">
               <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
-              <span>Live across 200+ job portals &amp; startup boards</span>
+              <span>100% Non-Engineering US Startups · Students, Grads, F-1/OPT &amp; Operators</span>
               {liveClock && (
                 <span className="font-mono text-[11px] text-zinc-400 border-l border-zinc-200 pl-2">
                   {liveClock}
@@ -136,19 +202,22 @@ export default function HomePage() {
             <h1 className="mt-7 font-serif text-5xl leading-[1.03] tracking-tight text-zinc-950 sm:text-6xl md:text-[4.25rem]">
               Non-engineering roles at
               <br />
-              funded startups, <span className="italic">live now.</span>
+              funded US startups, <span className="italic">live now.</span>
             </h1>
 
-            <p className="mx-auto mt-5 max-w-xl text-base leading-relaxed text-zinc-600 sm:text-lg">
-              Sales, Product, Growth, Ops &amp; Chief of Staff roles scraped live from across{" "}
-              <strong className="font-semibold text-zinc-900">200+ job portals</strong>—plus the
-              Founder or VP to email and a funding-tied pitch ready in 60 seconds.
+            <p className="mx-auto mt-5 max-w-2xl text-base leading-relaxed text-zinc-600 sm:text-lg">
+              Sales, Product, Growth, Ops &amp; Chief of Staff roles—plus{" "}
+              <strong className="font-semibold text-zinc-900">
+                internships, new-grad, and H-1B / F-1 OPT-friendly openings
+              </strong>{" "}
+              scraped live across 200+ startup boards, with the Founder or VP to contact and an
+              instant funding-tied pitch.
             </p>
 
             {/* Centered Pill Search Bar */}
             <form
               onSubmit={handleHeroSearch}
-              className="mx-auto mt-9 flex max-w-xl items-center rounded-full border border-zinc-200 bg-white p-1.5 shadow-xl shadow-zinc-900/[0.06] transition focus-within:border-zinc-400"
+              className="mx-auto mt-8 flex max-w-xl items-center rounded-full border border-zinc-200 bg-white p-1.5 shadow-xl shadow-zinc-900/[0.06] transition focus-within:border-zinc-400"
             >
               <div className="flex items-center pl-4 text-zinc-400">
                 <Search className="h-4 w-4" />
@@ -157,20 +226,52 @@ export default function HomePage() {
                 type="text"
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
-                placeholder="Paste LinkedIn URL or search role (e.g. Account Executive, PM, Chief of Staff)"
+                placeholder="Search role or paste LinkedIn URL (e.g. Product Intern, BDR, New Grad Ops)"
                 className="w-full bg-transparent px-3 py-2.5 text-sm text-zinc-900 placeholder:text-zinc-400 focus:outline-none"
               />
               <button
                 type="submit"
-                className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-zinc-950 px-5 py-2.5 text-sm font-medium text-white transition hover:bg-zinc-800"
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-zinc-950 px-5 py-2.5 text-sm font-medium text-white transition hover:bg-zinc-800 cursor-pointer"
               >
                 Search
                 <ArrowRight className="h-3.5 w-3.5" />
               </button>
             </form>
 
-            {/* Drop Resume CTA + Quick filter shortcuts */}
-            <div className="mt-4 flex flex-wrap items-center justify-center gap-2 text-xs text-zinc-500">
+            {/* Quick-Filter Launch Pills into /radar */}
+            <div className="mt-5 flex flex-wrap items-center justify-center gap-2 text-xs">
+              <Link
+                href="/radar?level=intern"
+                className="inline-flex items-center gap-1.5 rounded-full border border-amber-300 bg-amber-50 px-3.5 py-1.5 font-medium text-amber-950 shadow-2xs transition hover:border-amber-500 hover:bg-amber-100"
+              >
+                <GraduationCap className="h-3.5 w-3.5 text-amber-700" />
+                Internships
+              </Link>
+              <Link
+                href="/radar?level=new-grad"
+                className="inline-flex items-center gap-1.5 rounded-full border border-indigo-200 bg-indigo-50 px-3.5 py-1.5 font-medium text-indigo-950 shadow-2xs transition hover:border-indigo-400 hover:bg-indigo-100"
+              >
+                <Sparkles className="h-3.5 w-3.5 text-indigo-700" />
+                New Grad
+              </Link>
+              <Link
+                href="/radar?opt=1&h1b=1"
+                className="inline-flex items-center gap-1.5 rounded-full border border-sky-200 bg-sky-50 px-3.5 py-1.5 font-medium text-sky-950 shadow-2xs transition hover:border-sky-400 hover:bg-sky-100"
+              >
+                <ShieldCheck className="h-3.5 w-3.5 text-sky-700" />
+                OPT &amp; H-1B Friendly
+              </Link>
+              <Link
+                href="/radar"
+                className="inline-flex items-center gap-1.5 rounded-full border border-zinc-300 bg-white px-3.5 py-1.5 font-medium text-zinc-900 shadow-2xs transition hover:border-zinc-950"
+              >
+                All Live Roles
+                <ArrowRight className="h-3 w-3" />
+              </Link>
+            </div>
+
+            {/* Drop Resume CTA + Role shortcuts */}
+            <div className="mt-3.5 flex flex-wrap items-center justify-center gap-2 text-xs text-zinc-500">
               <button
                 type="button"
                 onClick={() => setResumeOpen(true)}
@@ -185,7 +286,7 @@ export default function HomePage() {
                   key={tag}
                   type="button"
                   onClick={() => router.push(`/radar?q=${encodeURIComponent(tag)}`)}
-                  className="rounded-full border border-zinc-200 bg-white/80 px-2.5 py-1 text-zinc-700 transition hover:border-zinc-400 hover:text-zinc-950"
+                  className="rounded-full border border-zinc-200 bg-white/80 px-2.5 py-1 text-zinc-700 transition hover:border-zinc-400 hover:text-zinc-950 cursor-pointer"
                 >
                   {tag}
                 </button>
@@ -198,7 +299,7 @@ export default function HomePage() {
                 <span className="flex h-4 w-4 items-center justify-center rounded-full bg-emerald-500 text-white">
                   <Check className="h-2.5 w-2.5 stroke-[3]" />
                 </span>
-                200+ job portals indexed live
+                US-only non-engineering roles
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <span className="flex h-4 w-4 items-center justify-center rounded-full bg-emerald-500 text-white">
@@ -210,37 +311,210 @@ export default function HomePage() {
                 <span className="flex h-4 w-4 items-center justify-center rounded-full bg-emerald-500 text-white">
                   <Check className="h-2.5 w-2.5 stroke-[3]" />
                 </span>
-                H-1B sponsor filter included
+                Instant Direct Pitch templates free
               </span>
             </div>
           </div>
         </section>
 
-        {/* Editorial Proof Banner */}
-        <section className="border-b border-zinc-100 py-16 text-center">
-          <div className="mx-auto max-w-2xl px-4">
-            <h2 className="font-serif text-3xl text-zinc-950 sm:text-4xl">
-              Speed gives you leverage that talent alone can&apos;t.
-            </h2>
-            <p className="mt-3 text-sm text-zinc-500">
-              In Go, <strong className="text-zinc-800">Sente (先手)</strong> means holding the first
-              move. Be in the founder&apos;s inbox 30 minutes after a role goes live—days before
-              500 applicants flood LinkedIn.
-            </p>
-            <div className="mt-6 flex justify-center gap-3">
+        {/* Live Radar + Direct Pitch Sample Proof Card */}
+        <section className="border-b border-zinc-100 bg-zinc-50/40 py-16">
+          <div className="mx-auto max-w-6xl px-4 sm:px-6">
+            <div className="grid items-center gap-10 lg:grid-cols-12">
+              <div className="lg:col-span-5">
+                <p className="font-mono text-[11px] uppercase tracking-widest text-emerald-700 font-medium">
+                  First-Mover Advantage
+                </p>
+                <h2 className="mt-2 font-serif text-3xl text-zinc-950 sm:text-4xl">
+                  Speed gives you leverage that cold-applying can&apos;t.
+                </h2>
+                <p className="mt-3 text-sm leading-relaxed text-zinc-600">
+                  In Go, <strong className="text-zinc-900">Sente (先手)</strong> means holding the
+                  first move. Be in the founder or hiring VP&apos;s inbox 30 minutes after a startup
+                  posts on Ashby, Greenhouse, or Lever—days before 500 applicants flood LinkedIn.
+                </p>
+                <div className="mt-6 flex flex-wrap gap-3">
+                  <Link
+                    href="/radar"
+                    className="inline-flex items-center gap-1.5 rounded-full bg-zinc-950 px-5 py-2.5 text-xs font-medium text-white transition hover:bg-zinc-800"
+                  >
+                    Browse Live Roles Now
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </Link>
+                  <Link
+                    href="/radar?alert=1"
+                    className="inline-flex items-center gap-1.5 rounded-full border border-zinc-200 bg-white px-5 py-2.5 text-xs font-medium text-zinc-800 transition hover:border-zinc-400"
+                  >
+                    <Bell className="h-3.5 w-3.5" />
+                    Create 30-Min Alert
+                  </Link>
+                </div>
+              </div>
+
+              {/* Concrete Interactive Radar & Direct Pitch Preview Card */}
+              <div className="lg:col-span-7">
+                <div className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-xl shadow-zinc-900/[0.05]">
+                  {/* Mock Live Radar Role Header */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-100 pb-3.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-semibold text-zinc-950">Harvey</span>
+                      <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 font-mono text-[11px] font-medium text-emerald-800">
+                        $100M Series C
+                      </span>
+                      <span className="rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[11px] font-medium text-sky-700">
+                        H-1B Verified
+                      </span>
+                      <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 font-mono text-[11px] font-medium text-amber-800 inline-flex items-center gap-1">
+                        <Zap className="h-3 w-3" /> 22m ago
+                      </span>
+                    </div>
+                    <span className="font-mono text-[11px] text-zinc-400">Ashby · SF / Hybrid</span>
+                  </div>
+
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="text-base font-semibold text-zinc-950">
+                        Product &amp; GTM Strategy Associate (New Grad / Intern Track)
+                      </div>
+                      <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-zinc-500">
+                        <span className="rounded-full bg-zinc-100 px-2 py-0.5 font-mono text-[11px] text-zinc-700">
+                          $110K – $140K
+                        </span>
+                        <span className="rounded-full bg-zinc-100 px-2 py-0.5 font-mono text-[11px] text-zinc-700">
+                          0–2 yrs
+                        </span>
+                        <span>OPT / Intern Friendly</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Switchable Direct Pitch Preview */}
+                  <div className="mt-4 rounded-xl border border-zinc-200/90 bg-zinc-50/70 p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-emerald-700">
+                        <Mail className="h-3 w-3" /> Instant Direct Pitch Preview
+                      </span>
+                      <div className="flex flex-wrap gap-1">
+                        {(Object.keys(SAMPLE_PITCHES) as PreviewTab[]).map((key) => (
+                          <button
+                            key={key}
+                            type="button"
+                            onClick={() => setPreviewTab(key)}
+                            className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium transition cursor-pointer ${
+                              previewTab === key
+                                ? "bg-zinc-950 text-white"
+                                : "border border-zinc-200 bg-white text-zinc-600 hover:border-zinc-400"
+                            }`}
+                          >
+                            {SAMPLE_PITCHES[key].label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="mt-2.5 text-[11px] text-zinc-500">
+                      To: <strong className="text-zinc-800">{activeSample.recipient}</strong>
+                    </div>
+                    <div className="mt-1 text-xs font-medium text-zinc-900">
+                      Subject: {activeSample.subject}
+                    </div>
+                    <p className="mt-2 text-xs leading-relaxed text-zinc-700">
+                      {activeSample.body}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Built For 4 High-Intent Tracks */}
+        <section className="border-b border-zinc-100 py-16">
+          <div className="mx-auto max-w-6xl px-4 sm:px-6">
+            <div className="text-center max-w-2xl mx-auto">
+              <p className="font-mono text-[11px] uppercase tracking-widest text-zinc-400">
+                Who Sente Is Built For
+              </p>
+              <h2 className="mt-2 font-serif text-3xl text-zinc-950 sm:text-4xl">
+                Every path into freshly funded US startups.
+              </h2>
+            </div>
+
+            <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <Link
+                href="/radar?level=intern"
+                className="group rounded-2xl border border-zinc-200 bg-white p-6 transition hover:border-zinc-950 hover:shadow-md"
+              >
+                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-50 border border-amber-200 text-amber-800">
+                  <GraduationCap className="h-4 w-4" />
+                </div>
+                <h3 className="mt-4 text-sm font-semibold text-zinc-950">
+                  US College Students &amp; Interns
+                </h3>
+                <p className="mt-1.5 text-xs leading-relaxed text-zinc-600">
+                  Paid Product, Growth, GTM &amp; Ops internships with student-tailored Direct
+                  Pitch templates.
+                </p>
+                <span className="mt-4 inline-flex items-center gap-1 text-xs font-medium text-zinc-900 group-hover:underline">
+                  Explore Internships <ArrowRight className="h-3 w-3" />
+                </span>
+              </Link>
+
+              <Link
+                href="/radar?level=new-grad"
+                className="group rounded-2xl border border-zinc-200 bg-white p-6 transition hover:border-zinc-950 hover:shadow-md"
+              >
+                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-800">
+                  <Sparkles className="h-4 w-4" />
+                </div>
+                <h3 className="mt-4 text-sm font-semibold text-zinc-950">
+                  New Grads (0–2 Years)
+                </h3>
+                <p className="mt-1.5 text-xs leading-relaxed text-zinc-600">
+                  APM, BDR/SDR, BizOps &amp; Chief of Staff Associate roles filtered out of senior
+                  noise.
+                </p>
+                <span className="mt-4 inline-flex items-center gap-1 text-xs font-medium text-zinc-900 group-hover:underline">
+                  Explore New Grad Roles <ArrowRight className="h-3 w-3" />
+                </span>
+              </Link>
+
+              <Link
+                href="/radar?opt=1&h1b=1"
+                className="group rounded-2xl border border-zinc-200 bg-white p-6 transition hover:border-zinc-950 hover:shadow-md"
+              >
+                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-sky-50 border border-sky-200 text-sky-800">
+                  <Globe2 className="h-4 w-4" />
+                </div>
+                <h3 className="mt-4 text-sm font-semibold text-zinc-950">
+                  International F-1 / OPT &amp; H-1B
+                </h3>
+                <p className="mt-1.5 text-xs leading-relaxed text-zinc-600">
+                  Filter verified H-1B sponsors and OPT-friendly openings without citizenship
+                  blocks.
+                </p>
+                <span className="mt-4 inline-flex items-center gap-1 text-xs font-medium text-zinc-900 group-hover:underline">
+                  Filter OPT &amp; H-1B <ArrowRight className="h-3 w-3" />
+                </span>
+              </Link>
+
               <Link
                 href="/radar"
-                className="inline-flex items-center gap-1.5 rounded-full bg-zinc-950 px-5 py-2.5 text-xs font-medium text-white transition hover:bg-zinc-800"
+                className="group rounded-2xl border border-zinc-200 bg-white p-6 transition hover:border-zinc-950 hover:shadow-md"
               >
-                Browse Live Roles Now
-                <ArrowRight className="h-3.5 w-3.5" />
-              </Link>
-              <Link
-                href="/radar?alert=1"
-                className="inline-flex items-center gap-1.5 rounded-full border border-zinc-200 bg-white px-5 py-2.5 text-xs font-medium text-zinc-800 transition hover:border-zinc-400"
-              >
-                <Bell className="h-3.5 w-3.5" />
-                Create 30-Min Alert
+                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800">
+                  <Briefcase className="h-4 w-4" />
+                </div>
+                <h3 className="mt-4 text-sm font-semibold text-zinc-950">
+                  Sales, Product &amp; Ops Operators
+                </h3>
+                <p className="mt-1.5 text-xs leading-relaxed text-zinc-600">
+                  Founding AE, Product Manager, Head of Growth &amp; Chief of Staff roles with
+                  compensation bands.
+                </p>
+                <span className="mt-4 inline-flex items-center gap-1 text-xs font-medium text-zinc-900 group-hover:underline">
+                  Open Full Radar <ArrowRight className="h-3 w-3" />
+                </span>
               </Link>
             </div>
           </div>
@@ -267,8 +541,9 @@ export default function HomePage() {
                   1. Filter across 200+ portals
                 </h3>
                 <p className="mt-2 text-sm leading-relaxed text-zinc-600">
-                  Filter freshly funded US startups by stage (Seed → Series C+), sector, Remote or
-                  Hybrid, and verified H-1B sponsorship—with exact timestamps on every post.
+                  Filter freshly funded US startups by stage (Seed → Series C+), career level
+                  (Intern, New Grad, Entry, Senior), Remote/Hybrid, and verified H-1B / OPT
+                  signals.
                 </p>
               </div>
 
@@ -293,8 +568,9 @@ export default function HomePage() {
                   3. Send a funding-tied pitch
                 </h3>
                 <p className="mt-2 text-sm leading-relaxed text-zinc-600">
-                  Every role comes with the direct Founder or VP to contact and a crisp 3-line
-                  message connecting their exact funding round to your background.
+                  Every role includes instant Email &amp; LinkedIn DM templates tailored for
+                  students, new grads, F-1/OPT candidates, or operators—plus Founder/VP contact
+                  lookup.
                 </p>
               </div>
             </div>
@@ -311,6 +587,10 @@ export default function HomePage() {
               <h2 className="mt-2 font-serif text-3xl text-zinc-950 sm:text-4xl">
                 One interview pays for Sente 100x over.
               </h2>
+              <p className="mt-3 text-sm text-zinc-500">
+                Browse roles and copy funding-aware pitch templates free—upgrade when you want
+                30-minute alerts, verified Founder/VP contacts, and AI-personalized pitches.
+              </p>
             </div>
 
             <div className="mt-12 grid gap-6 lg:grid-cols-3">
@@ -322,20 +602,20 @@ export default function HomePage() {
                   <span className="text-sm text-zinc-400">/ forever</span>
                 </div>
                 <p className="mt-3 text-sm text-zinc-500">
-                  Explore live roles from freshly funded startups across 200+ portals.
+                  Explore live non-engineering roles from freshly funded US startups.
                 </p>
                 <ul className="mt-6 space-y-3 text-sm text-zinc-700 flex-1">
                   <li className="flex items-center gap-2.5">
                     <Check className="h-4 w-4 text-emerald-600 shrink-0" /> Live startup feed &amp;
-                    exact source links
+                    exact ATS source links
                   </li>
                   <li className="flex items-center gap-2.5">
-                    <Check className="h-4 w-4 text-emerald-600 shrink-0" /> Stage, Sector, Remote
-                    &amp; H-1B filters
+                    <Check className="h-4 w-4 text-emerald-600 shrink-0" /> Intern, New Grad, H-1B
+                    &amp; OPT-friendly filters + applied tracker
                   </li>
                   <li className="flex items-center gap-2.5">
-                    <Check className="h-4 w-4 text-emerald-600 shrink-0" /> 2 Direct Pitch kits /
-                    month
+                    <Check className="h-4 w-4 text-emerald-600 shrink-0" /> Instant funding-aware
+                    Direct Pitch templates on every role
                   </li>
                 </ul>
                 <Link
@@ -358,7 +638,7 @@ export default function HomePage() {
                   <span className="text-sm text-zinc-500">/ month</span>
                 </div>
                 <p className="mt-3 text-sm text-zinc-500">
-                  Be in the first 10 people to reach the founder every single time.
+                  Be in the first 10 candidates to reach the founder every single time.
                 </p>
                 <ul className="mt-6 space-y-3 text-sm text-zinc-800 flex-1">
                   <li className="flex items-center gap-2.5">
@@ -366,16 +646,16 @@ export default function HomePage() {
                     <strong>30-minute real-time alerts</strong> (Email / Slack)
                   </li>
                   <li className="flex items-center gap-2.5">
-                    <Check className="h-4 w-4 text-emerald-600 shrink-0" /> Unlimited funding-tied
-                    direct pitches
+                    <Check className="h-4 w-4 text-emerald-600 shrink-0" /> Verified Founder / VP
+                    direct contact lookup
                   </li>
                   <li className="flex items-center gap-2.5">
-                    <Check className="h-4 w-4 text-emerald-600 shrink-0" /> Direct Founder / VP
-                    LinkedIn &amp; email lookup
+                    <Check className="h-4 w-4 text-emerald-600 shrink-0" /> Unlimited AI-enhanced
+                    Direct Pitches
                   </li>
                   <li className="flex items-center gap-2.5">
                     <Check className="h-4 w-4 text-emerald-600 shrink-0" /> Verified H-1B sponsor
-                    data
+                    data &amp; Smart Matcher
                   </li>
                 </ul>
                 <button
@@ -407,7 +687,8 @@ export default function HomePage() {
                   <span className="text-sm text-zinc-400">/ 60 days</span>
                 </div>
                 <p className="mt-3 text-sm text-zinc-500">
-                  Full First-Mover Pro access for a focused job search—zero auto-renewal.
+                  Full First-Mover Pro access for internship, new-grad, or OPT sprints—zero
+                  auto-renewal.
                 </p>
                 <ul className="mt-6 space-y-3 text-sm text-zinc-700 flex-1">
                   <li className="flex items-center gap-2.5">

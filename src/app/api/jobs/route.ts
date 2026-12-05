@@ -10,11 +10,15 @@ export async function GET(req: NextRequest) {
     const sector = searchParams.get("sector") || "all";
     const workMode = searchParams.get("workMode") || "all";
     const fn = searchParams.get("fn") || "all";
+    const level = searchParams.get("level") || "all";
     const h1bOnly = searchParams.get("h1b") === "1";
+    const optOnly = searchParams.get("opt") === "1";
     const freshOnly = searchParams.get("fresh") === "1";
     const query = (searchParams.get("q") || "").trim().toLowerCase();
-    const limit = Math.min(200, Math.max(20, Number(searchParams.get("limit") || 60)));
-    const offset = Math.max(0, Number(searchParams.get("offset") || 0));
+    const rawLimit = Number(searchParams.get("limit") || 60);
+    const rawOffset = Number(searchParams.get("offset") || 0);
+    const limit = Math.min(200, Math.max(20, Number.isFinite(rawLimit) ? rawLimit : 60));
+    const offset = Math.max(0, Number.isFinite(rawOffset) ? rawOffset : 0);
 
     const { jobs, syncedAt } = await getAllLiveJobs(refresh);
 
@@ -23,7 +27,11 @@ export async function GET(req: NextRequest) {
       if (sector !== "all" && job.startup.sector !== sector) return false;
       if (workMode !== "all" && job.workMode !== workMode) return false;
       if (fn !== "all" && job.roleFunction !== fn) return false;
+      if (level === "entry" && !job.isEntryLevel) return false;
+      if (level === "intern" && !job.isInternship) return false;
+      if (level === "new-grad" && !job.isNewGrad) return false;
       if (h1bOnly && !job.startup.h1bVerified) return false;
+      if (optOnly && (!job.optFriendly || job.requiresUsCitizenship)) return false;
       if (freshOnly && !job.isFresh24h) return false;
       if (query) {
         const haystack =
@@ -35,6 +43,13 @@ export async function GET(req: NextRequest) {
 
     const fresh24hCount = jobs.filter((j) => j.isFresh24h).length;
     const h1bCount = jobs.filter((j) => j.startup.h1bVerified).length;
+    const entryLevelCount = jobs.filter((j) => Boolean(j.isEntryLevel)).length;
+    const internCount = jobs.filter((j) => Boolean(j.isInternship)).length;
+    const newGradCount = jobs.filter((j) => Boolean(j.isNewGrad)).length;
+    const optFriendlyCount = jobs.filter(
+      (j) => Boolean(j.optFriendly) && !j.requiresUsCitizenship
+    ).length;
+
     const functionCounts: Record<string, number> = {};
     for (const j of jobs) {
       functionCounts[j.roleFunction] = (functionCounts[j.roleFunction] || 0) + 1;
@@ -50,6 +65,10 @@ export async function GET(req: NextRequest) {
         startupsTracked: FUNDED_STARTUPS.length,
         fresh24hCount,
         h1bCount,
+        entryLevelCount,
+        internCount,
+        newGradCount,
+        optFriendlyCount,
       },
       syncedAt,
     });

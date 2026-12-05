@@ -21,9 +21,34 @@ const instrumentSerif = Instrument_Serif({
 });
 
 export const metadata: Metadata = {
-  title: "Sente — Non-Engineering Roles at Freshly Funded US Startups",
+  metadataBase: new URL("https://trysente.com"),
+  title: "Sente — Non-Engineering Roles & Internships at Funded US Startups",
   description:
-    "Live Sales, GTM, Product, Growth, Ops & Chief of Staff roles from across 200+ job portals—updated every 30 minutes with the Founder/VP contact and a ready-to-send pitch.",
+    "Live Sales, GTM, Product, Growth, Ops & Chief of Staff roles—plus internships, new grad & F-1/OPT/H-1B-friendly openings—scraped across 200+ US startup portals every 30 minutes with Founder/VP contacts and instant Direct Pitch templates.",
+  keywords: [
+    "non-engineering startup jobs",
+    "US startup internships",
+    "new grad startup jobs",
+    "H-1B sponsoring startups",
+    "F-1 OPT startup jobs",
+    "Chief of Staff jobs",
+    "Account Executive startup jobs",
+    "Associate Product Manager startups",
+  ],
+  openGraph: {
+    title: "Sente — Non-Engineering Roles & Internships at Funded US Startups",
+    description:
+      "Find freshly funded US startup roles in Sales, Product, Growth & Ops—including Internships, New Grad, and OPT/H-1B-friendly roles—with 30-min alerts and instant Direct Pitches.",
+    url: "https://trysente.com",
+    siteName: "Sente",
+    type: "website",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Sente — Non-Engineering Roles at Funded US Startups",
+    description:
+      "30-minute speed alerts, OPT/H-1B sponsor signals, and funding-tied Direct Pitch templates for students, new grads, and operators.",
+  },
 };
 
 export default function RootLayout({

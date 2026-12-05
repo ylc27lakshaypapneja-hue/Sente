@@ -10,7 +10,7 @@ export function inferDecisionMaker(
   const founderFirst = startup.founderName.split(" ")[0].toLowerCase();
 
   let targetRole = isEarlyStage ? startup.founderRole : "Hiring Manager";
-  let nameHint: string | undefined = isEarlyStage ? startup.founderName : undefined;
+  const nameHint: string | undefined = isEarlyStage ? startup.founderName : undefined;
   let searchQuery = `${startup.name} ${targetRole}`;
   let outreachAngle = `Reference their ${startup.fundingAmount} round and ask to share a 2-minute teardown relevant to ${title}.`;
 
