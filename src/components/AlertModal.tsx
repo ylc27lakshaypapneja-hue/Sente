@@ -172,8 +172,10 @@ export function AlertModal({ open, onClose, activeFilters }: AlertModalProps) {
                 className="mt-1 w-full rounded-xl border border-zinc-200 bg-zinc-50/70 px-3 py-2 text-sm text-zinc-900 focus:border-zinc-400 focus:bg-white focus:outline-none"
               >
                 <option value="email">Instant Email (30 min)</option>
-                <option value="slack">Slack Webhook</option>
-                <option value="whatsapp">WhatsApp Alert</option>
+                <option value="slack">Slack Webhook (30 min)</option>
+                <option value="whatsapp" disabled>
+                  WhatsApp (Coming Soon)
+                </option>
               </select>
             </div>
           </div>

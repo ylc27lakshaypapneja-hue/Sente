@@ -43,16 +43,51 @@ export async function GET(req: NextRequest) {
 
       if (matched.length === 0) continue;
 
+      // Dispatch to Slack Incoming Webhook if configured
+      if (
+        watcher.channel === "slack" &&
+        typeof watcher.webhook_or_handle === "string" &&
+        watcher.webhook_or_handle.startsWith("https://hooks.slack.com/")
+      ) {
+        const lines = matched
+          .slice(0, 5)
+          .map(
+            (j) =>
+              `• *${j.startup.name}* (${j.startup.fundingAmount}) — <${j.applyUrl}|${j.title}>${
+                j.salaryRange ? ` \`${j.salaryRange}\`` : ""
+              } (${j.location})`
+          )
+          .join("\n");
+
+        try {
+          await fetch(watcher.webhook_or_handle, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              text: `⚡ *Sente First-Mover Alert* — ${matched.length} fresh non-engineering role${
+                matched.length > 1 ? "s" : ""
+              } just went live:\n${lines}\n\n<https://trysente.com/radar|Open Direct Pitch Kit →>`,
+            }),
+          });
+          alertsDispatched++;
+        } catch (slackErr) {
+          console.error("Slack webhook dispatch error:", slackErr);
+        }
+        continue;
+      }
+
       const listHtml = matched
         .slice(0, 5)
         .map(
           (j) =>
-            `<li style="margin-bottom:12px;"><strong>${j.startup.name}</strong> (${j.startup.fundingAmount}) — <a href="${j.applyUrl}">${j.title}</a> (${j.location})<br/><span style="color:#666;font-size:13px;">Target: ${j.decisionMaker.targetRole} (${j.decisionMaker.emailPattern})</span></li>`
+            `<li style="margin-bottom:12px;"><strong>${j.startup.name}</strong> (${j.startup.fundingAmount}) — <a href="${j.applyUrl}">${j.title}</a>${
+              j.salaryRange ? ` <strong>(${j.salaryRange})</strong>` : ""
+            } (${j.location})<br/><span style="color:#666;font-size:13px;">Target: ${j.decisionMaker.targetRole} (${j.decisionMaker.emailPattern})</span></li>`
         )
         .join("");
 
       await resend.emails.send({
-        from: process.env.ALERT_FROM_EMAIL || "Sente Alerts <alerts@trysente.com>",
+        from: process.env.ALERT_FROM_EMAIL || "Sente <alerts@mail.trysente.com>",
         to: watcher.email,
         subject: `⚡ ${matched.length} fresh startup role${matched.length > 1 ? "s" : ""} just went live (<30 min)`,
         html: `<div style="font-family:sans-serif;max-width:560px;"><h2>First-Mover Alert from Sente</h2><p>These freshly funded US startups just published matching roles across 200+ job portals before hitting LinkedIn:</p><ul>${listHtml}</ul><p><a href="https://trysente.com/radar">Open your Direct Pitch Kit →</a></p></div>`,
