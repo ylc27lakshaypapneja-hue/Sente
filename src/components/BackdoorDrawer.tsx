@@ -310,9 +310,10 @@ function BackdoorDrawerContent({
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={handleOpenPostLink}
-                className="inline-flex items-center gap-1 font-mono text-[11px] font-medium text-zinc-800 underline decoration-zinc-300 hover:text-zinc-950"
+                title={`Apply directly on ${job.sourceName}`}
+                className="inline-flex items-center gap-1 text-xs font-bold text-zinc-950 underline decoration-zinc-400 underline-offset-2 hover:text-emerald-700 hover:decoration-emerald-500"
               >
-                <Link2 className="h-3 w-3" /> {job.sourceName} ↗
+                <Link2 className="h-3 w-3" /> Apply here ↗
               </a>
             </div>
           </div>
@@ -710,7 +711,7 @@ function BackdoorDrawerContent({
             rel="noopener noreferrer"
             className="text-xs text-zinc-500 hover:text-zinc-950"
           >
-            All {job.startup.name} roles ({job.sourceName}) ↗
+            All {job.startup.name} roles ↗
           </a>
           <div className="flex items-center gap-2">
             {!applied && (

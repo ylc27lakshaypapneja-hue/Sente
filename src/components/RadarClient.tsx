@@ -1162,7 +1162,7 @@ export function RadarClient() {
                             rel="noopener noreferrer"
                             onClick={(e) => handleCardSourceClick(e, job)}
                             title={`Apply directly on ${job.sourceName}`}
-                            className="inline-flex items-center gap-1 text-xs font-semibold text-zinc-900 underline decoration-zinc-400 underline-offset-2 hover:text-emerald-700 hover:decoration-emerald-500"
+                            className="inline-flex items-center gap-1 text-xs font-bold text-zinc-950 underline decoration-zinc-400 underline-offset-2 hover:text-emerald-700 hover:decoration-emerald-500"
                           >
                             Apply here
                             <ExternalLink className="h-3 w-3" />
@@ -1547,7 +1547,7 @@ function JobCard({
               rel="noopener noreferrer"
               onClick={onSourceClick}
               title={`Apply directly on ${job.sourceName}`}
-              className="inline-flex items-center gap-1 text-xs font-semibold text-zinc-900 underline decoration-zinc-400 underline-offset-2 hover:text-emerald-700 hover:decoration-emerald-500"
+              className="inline-flex items-center gap-1 text-xs font-bold text-zinc-950 underline decoration-zinc-400 underline-offset-2 hover:text-emerald-700 hover:decoration-emerald-500"
             >
               Apply here
               <ExternalLink className="h-3 w-3" />
