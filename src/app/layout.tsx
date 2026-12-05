@@ -22,23 +22,30 @@ const instrumentSerif = Instrument_Serif({
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://trysente.com"),
-  title: "Sente — Non-Engineering Roles & Internships at Funded US Startups",
+  title: "Sente — Non-Engineering Roles at Funded US Startups",
   description:
-    "Live Sales, GTM, Product, Growth, Ops & Chief of Staff roles—plus internships, new grad & F-1/OPT/H-1B-friendly openings—scraped across 200+ US startup portals every 30 minutes with Founder/VP contacts and instant Direct Pitch templates.",
+    "Live Sales, GTM, Product, Growth, Ops & Chief of Staff roles scraped across 200+ US startup portals every 30 minutes with Founder/VP contacts and instant Direct Pitch templates.",
+  icons: {
+    icon: [
+      { url: "/favicon.ico?v=3", sizes: "any" },
+      { url: "/icon.svg?v=3", type: "image/svg+xml" },
+      { url: "/sente-icon.png?v=3", sizes: "256x256", type: "image/png" },
+    ],
+    shortcut: ["/favicon.ico?v=3"],
+    apple: [{ url: "/apple-icon.png?v=3", sizes: "180x180", type: "image/png" }],
+  },
   keywords: [
     "non-engineering startup jobs",
-    "US startup internships",
-    "new grad startup jobs",
     "H-1B sponsoring startups",
-    "F-1 OPT startup jobs",
     "Chief of Staff jobs",
     "Account Executive startup jobs",
-    "Associate Product Manager startups",
+    "Product Manager startup jobs",
+    "Growth Marketing startup jobs",
   ],
   openGraph: {
-    title: "Sente — Non-Engineering Roles & Internships at Funded US Startups",
+    title: "Sente — Non-Engineering Roles at Funded US Startups",
     description:
-      "Find freshly funded US startup roles in Sales, Product, Growth & Ops—including Internships, New Grad, and OPT/H-1B-friendly roles—with 30-min alerts and instant Direct Pitches.",
+      "Find freshly funded US startup roles in Sales, Product, Growth, Ops & Partnerships with 30-min alerts, H-1B sponsor signals, and instant Direct Pitches.",
     url: "https://trysente.com",
     siteName: "Sente",
     type: "website",
@@ -47,7 +54,7 @@ export const metadata: Metadata = {
     card: "summary_large_image",
     title: "Sente — Non-Engineering Roles at Funded US Startups",
     description:
-      "30-minute speed alerts, OPT/H-1B sponsor signals, and funding-tied Direct Pitch templates for students, new grads, and operators.",
+      "30-minute speed alerts, H-1B sponsor signals, and funding-tied Direct Pitch templates for non-engineering operators.",
   },
 };
 

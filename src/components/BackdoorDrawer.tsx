@@ -267,21 +267,6 @@ function BackdoorDrawerContent({
               <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 font-mono text-[11px] font-medium text-emerald-800">
                 {job.startup.fundingAmount}
               </span>
-              {job.isInternship && (
-                <span className="rounded-full border border-violet-200 bg-violet-50 px-2 py-0.5 text-[11px] font-medium text-violet-800">
-                  Intern
-                </span>
-              )}
-              {job.isNewGrad && (
-                <span className="rounded-full border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[11px] font-medium text-indigo-800">
-                  New Grad
-                </span>
-              )}
-              {!job.isInternship && !job.isNewGrad && job.isEntryLevel && (
-                <span className="rounded-full border border-teal-200 bg-teal-50 px-2 py-0.5 text-[11px] font-medium text-teal-800">
-                  Entry
-                </span>
-              )}
               {job.startup.h1bVerified && (
                 <span className="inline-flex items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[11px] font-medium text-sky-700">
                   <ShieldCheck className="h-3 w-3" /> H-1B Verified Sponsor

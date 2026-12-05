@@ -11,7 +11,6 @@ import {
   ExternalLink,
   EyeOff,
   FileText,
-  GraduationCap,
   Loader2,
   Lock,
   RefreshCw,
@@ -60,16 +59,7 @@ const ROLE_FUNCTIONS: RoleFunction[] = [
   "Finance, Legal & People",
 ];
 
-type CareerLevelFilter = "all" | "entry" | "new-grad" | "intern";
-
 const FREE_FEED_PREVIEW_COUNT = 5;
-
-const CAREER_LEVEL_PILLS: Array<{ id: CareerLevelFilter; label: string }> = [
-  { id: "all", label: "All Levels" },
-  { id: "entry", label: "Entry & 0-2y" },
-  { id: "new-grad", label: "New Grad" },
-  { id: "intern", label: "Internships" },
-];
 
 interface JobsResponse {
   jobs: JobOpportunity[];
@@ -125,11 +115,6 @@ function dismissRadarBanner(): void {
   }
 }
 
-function parseLevelParam(val: string | null): CareerLevelFilter {
-  if (val === "entry" || val === "new-grad" || val === "intern") return val;
-  return "all";
-}
-
 function formatAge(hoursAgo: number): string {
   if (hoursAgo < 1) return `${Math.max(4, Math.round(hoursAgo * 60))}m ago`;
   if (hoursAgo < 24) return `${Math.round(hoursAgo)}h ago`;
@@ -171,9 +156,6 @@ export function RadarClient() {
   const [sector, setSector] = useState("all");
   const [workMode, setWorkMode] = useState("all");
   const [roleFn, setRoleFn] = useState(() => searchParams.get("fn") || "all");
-  const [level, setLevel] = useState<CareerLevelFilter>(() =>
-    parseLevelParam(searchParams.get("level"))
-  );
   const [h1bOnly, setH1bOnly] = useState(() => searchParams.get("h1b") === "1");
   const [freshOnly, setFreshOnly] = useState(false);
   const [appliedOnly, setAppliedOnly] = useState(false);
@@ -222,7 +204,6 @@ export function RadarClient() {
     setPrevParamsString(paramsString);
     const nextQ = searchParams.get("q") || "";
     const nextFn = searchParams.get("fn") || "all";
-    const nextLevel = parseLevelParam(searchParams.get("level"));
     const nextH1b = searchParams.get("h1b") === "1";
     const nextAlert = searchParams.get("alert") === "1";
     const nextUpgraded = searchParams.get("upgraded") === "1";
@@ -230,7 +211,6 @@ export function RadarClient() {
     setQuery(nextQ);
     setDebouncedQuery(nextQ);
     setRoleFn(nextFn);
-    setLevel(nextLevel);
     setH1bOnly(nextH1b);
     if (nextAlert) setAlertOpen(true);
     if (nextUpgraded) setUpgradedBanner(true);
@@ -348,12 +328,11 @@ export function RadarClient() {
     if (sector !== "all") params.set("sector", sector);
     if (workMode !== "all") params.set("workMode", workMode);
     if (roleFn !== "all") params.set("fn", roleFn);
-    if (level !== "all") params.set("level", level);
     if (h1bOnly) params.set("h1b", "1");
     if (freshOnly) params.set("fresh", "1");
     if (debouncedQuery) params.set("q", debouncedQuery);
     return params.toString();
-  }, [stage, sector, workMode, roleFn, level, h1bOnly, freshOnly, debouncedQuery]);
+  }, [stage, sector, workMode, roleFn, h1bOnly, freshOnly, debouncedQuery]);
 
   const fetchJobs = useCallback(
     async (forceRefresh = false, offset = 0, silent = false) => {
@@ -445,6 +424,8 @@ export function RadarClient() {
   }, [fetchJobs]);
 
   function handleSelectFunction(fn: string) {
+    setMatchResult(null);
+    setAppliedOnly(false);
     setRoleFn(fn);
     if (query) {
       setQuery("");
@@ -457,7 +438,6 @@ export function RadarClient() {
     setSector("all");
     setWorkMode("all");
     setRoleFn("all");
-    setLevel("all");
     setH1bOnly(false);
     setFreshOnly(false);
     setAppliedOnly(false);
@@ -708,8 +688,8 @@ export function RadarClient() {
               Non-engineering roles at funded startups
             </h1>
             <p className="mt-1 text-sm text-zinc-500">
-              100% GTM, Sales, Product, Growth, Ops &amp; Chief of Staff roles—for experienced
-              operators, US college interns, new grads &amp; F-1 OPT/H-1B talent.
+              100% GTM, Sales, Product, Growth, Ops &amp; Chief of Staff roles at freshly funded US
+              startups—with H-1B sponsor signals and instant Direct Pitches.
             </p>
           </div>
 
@@ -844,7 +824,7 @@ export function RadarClient() {
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search role, startup, or team (e.g., Intern, New Grad, AE, PM, Chief of Staff)..."
+                placeholder="Search role, startup, or team (e.g., AE, PM, Growth, Chief of Staff)..."
                 className="w-full rounded-full border border-zinc-200 bg-zinc-50/70 py-2 pl-10 pr-9 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-zinc-400 focus:bg-white focus:outline-none"
               />
               {query && (
@@ -901,63 +881,8 @@ export function RadarClient() {
             </button>
           </div>
 
-          {/* Career Level Pills + OPT/Intern Friendly + Fresh + Hide Applied */}
+          {/* Stages + Hide Applied + Fresh <24h */}
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-100 pt-2.5">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="mr-1 inline-flex items-center gap-1 font-mono text-[10px] uppercase tracking-wider text-zinc-400">
-                <GraduationCap className="h-3 w-3" /> Level:
-              </span>
-              {CAREER_LEVEL_PILLS.map((pill) => {
-                const count =
-                  pill.id === "entry"
-                    ? data?.stats.entryLevelCount
-                    : pill.id === "new-grad"
-                      ? data?.stats.newGradCount
-                      : pill.id === "intern"
-                        ? data?.stats.internCount
-                        : undefined;
-                return (
-                  <button
-                    key={pill.id}
-                    type="button"
-                    onClick={() => setLevel(pill.id)}
-                    className={`rounded-full px-3 py-1.5 text-xs font-medium transition ${
-                      level === pill.id
-                        ? "bg-zinc-950 text-white"
-                        : "border border-zinc-200 bg-white text-zinc-600 hover:border-zinc-400 hover:text-zinc-950"
-                    }`}
-                  >
-                    {pill.label}
-                    {typeof count === "number" && count > 0 ? (
-                      <span className="ml-1.5 opacity-65 font-mono text-[10px]">
-                        {count}
-                      </span>
-                    ) : null}
-                  </button>
-                );
-              })}
-            </div>
-
-            {appliedCount > 0 && !appliedOnly && (
-              <div className="flex flex-wrap items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setHideApplied((v) => !v)}
-                  className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition ${
-                    hideApplied
-                      ? "border-zinc-900 bg-zinc-900 text-white"
-                      : "border-zinc-200 bg-white text-zinc-600 hover:border-zinc-400 hover:text-zinc-950"
-                  }`}
-                >
-                  <EyeOff className="h-3.5 w-3.5" />
-                  Hide Applied
-                </button>
-              </div>
-            )}
-          </div>
-
-          {/* Stages + Fresh <24h */}
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
             <div className="flex flex-wrap items-center gap-1.5">
               {["all", ...STAGES].map((st) => (
                 <button
@@ -975,18 +900,35 @@ export function RadarClient() {
               ))}
             </div>
 
-            <button
-              type="button"
-              onClick={() => setFreshOnly((v) => !v)}
-              className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 font-mono text-xs transition ${
-                freshOnly
-                  ? "border-emerald-300 bg-emerald-50 text-emerald-800"
-                  : "border-zinc-200 bg-white text-zinc-600 hover:border-zinc-400 hover:text-zinc-950"
-              }`}
-            >
-              <Clock className="h-3.5 w-3.5" />
-              Added &lt; 24h Only
-            </button>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {appliedCount > 0 && !appliedOnly && (
+                <button
+                  type="button"
+                  onClick={() => setHideApplied((v) => !v)}
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition ${
+                    hideApplied
+                      ? "border-zinc-900 bg-zinc-900 text-white"
+                      : "border-zinc-200 bg-white text-zinc-600 hover:border-zinc-400 hover:text-zinc-950"
+                  }`}
+                >
+                  <EyeOff className="h-3.5 w-3.5" />
+                  Hide Applied
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setFreshOnly((v) => !v)}
+                className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 font-mono text-xs transition ${
+                  freshOnly
+                    ? "border-emerald-300 bg-emerald-50 text-emerald-800"
+                    : "border-zinc-200 bg-white text-zinc-600 hover:border-zinc-400 hover:text-zinc-950"
+                }`}
+              >
+                <Clock className="h-3.5 w-3.5" />
+                Added &lt; 24h Only
+              </button>
+            </div>
           </div>
         </div>
 
@@ -1000,7 +942,7 @@ export function RadarClient() {
               </>
             ) : (
               <>
-                Showing <strong className="text-zinc-900">{displayedJobs.length}</strong> of{" "}
+                Showing <strong className="text-zinc-900">{visibleFeedJobs.length}</strong> of{" "}
                 <strong className="text-zinc-900">{data?.totalMatched ?? 0}</strong> matching live
                 US roles
                 {isFilterPending && (
@@ -1151,21 +1093,6 @@ export function RadarClient() {
                           <span className="rounded-full bg-zinc-100 px-2.5 py-0.5 text-[11px] font-medium text-zinc-700">
                             {job.roleFunction}
                           </span>
-                          {job.isInternship && (
-                            <span className="rounded-full border border-violet-200 bg-violet-50 px-2 py-0.5 text-[11px] font-medium text-violet-800">
-                              Intern
-                            </span>
-                          )}
-                          {job.isNewGrad && (
-                            <span className="rounded-full border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[11px] font-medium text-indigo-800">
-                              New Grad
-                            </span>
-                          )}
-                          {!job.isInternship && !job.isNewGrad && job.isEntryLevel && (
-                            <span className="rounded-full border border-teal-200 bg-teal-50 px-2 py-0.5 text-[11px] font-medium text-teal-800">
-                              Entry
-                            </span>
-                          )}
                           {job.startup.h1bVerified && (
                             <span className="inline-flex items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[11px] font-medium text-sky-700">
                               <ShieldCheck className="h-3 w-3" /> H-1B Verified Sponsor
@@ -1544,21 +1471,6 @@ function JobCard({
             <span className="rounded-full border border-zinc-200/80 bg-zinc-50 px-2.5 py-0.5 text-[11px] text-zinc-500">
               {job.startup.sector}
             </span>
-            {job.isInternship && (
-              <span className="rounded-full border border-violet-200 bg-violet-50 px-2 py-0.5 text-[11px] font-medium text-violet-800">
-                Intern
-              </span>
-            )}
-            {job.isNewGrad && (
-              <span className="rounded-full border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[11px] font-medium text-indigo-800">
-                New Grad
-              </span>
-            )}
-            {!job.isInternship && !job.isNewGrad && job.isEntryLevel && (
-              <span className="rounded-full border border-teal-200 bg-teal-50 px-2 py-0.5 text-[11px] font-medium text-teal-800">
-                Entry
-              </span>
-            )}
             {job.startup.h1bVerified && (
               <span className="inline-flex items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[11px] font-medium text-sky-700">
                 <ShieldCheck className="h-3 w-3" /> H-1B Verified Sponsor
