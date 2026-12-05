@@ -290,11 +290,6 @@ function BackdoorDrawerContent({
                     : ""}
                 </span>
               )}
-              {job.optFriendly && !job.requiresUsCitizenship && (
-                <span className="rounded-full border border-cyan-200 bg-cyan-50 px-2 py-0.5 text-[11px] font-medium text-cyan-800">
-                  OPT / Intern Friendly
-                </span>
-              )}
               {applied && (
                 <span className="inline-flex items-center gap-1 rounded-full border border-emerald-300 bg-emerald-100 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-900">
                   <CheckCircle2 className="h-3 w-3" /> Applied

@@ -4,7 +4,6 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { useSearchParams } from "next/navigation";
 import {
   Bell,
-  Briefcase,
   Check,
   CheckCircle2,
   Clock,
@@ -176,7 +175,6 @@ export function RadarClient() {
     parseLevelParam(searchParams.get("level"))
   );
   const [h1bOnly, setH1bOnly] = useState(() => searchParams.get("h1b") === "1");
-  const [optOnly, setOptOnly] = useState(() => searchParams.get("opt") === "1");
   const [freshOnly, setFreshOnly] = useState(false);
   const [appliedOnly, setAppliedOnly] = useState(false);
   const [hideApplied, setHideApplied] = useState(false);
@@ -222,7 +220,6 @@ export function RadarClient() {
     const nextQ = searchParams.get("q") || "";
     const nextFn = searchParams.get("fn") || "all";
     const nextLevel = parseLevelParam(searchParams.get("level"));
-    const nextOpt = searchParams.get("opt") === "1";
     const nextH1b = searchParams.get("h1b") === "1";
     const nextAlert = searchParams.get("alert") === "1";
     const nextUpgraded = searchParams.get("upgraded") === "1";
@@ -231,7 +228,6 @@ export function RadarClient() {
     setDebouncedQuery(nextQ);
     setRoleFn(nextFn);
     setLevel(nextLevel);
-    setOptOnly(nextOpt);
     setH1bOnly(nextH1b);
     if (nextAlert) setAlertOpen(true);
     if (nextUpgraded) setUpgradedBanner(true);
@@ -342,11 +338,10 @@ export function RadarClient() {
     if (roleFn !== "all") params.set("fn", roleFn);
     if (level !== "all") params.set("level", level);
     if (h1bOnly) params.set("h1b", "1");
-    if (optOnly) params.set("opt", "1");
     if (freshOnly) params.set("fresh", "1");
     if (debouncedQuery) params.set("q", debouncedQuery);
     return params.toString();
-  }, [stage, sector, workMode, roleFn, level, h1bOnly, optOnly, freshOnly, debouncedQuery]);
+  }, [stage, sector, workMode, roleFn, level, h1bOnly, freshOnly, debouncedQuery]);
 
   const fetchJobs = useCallback(
     async (forceRefresh = false, offset = 0, silent = false) => {
@@ -452,7 +447,6 @@ export function RadarClient() {
     setRoleFn("all");
     setLevel("all");
     setH1bOnly(false);
-    setOptOnly(false);
     setFreshOnly(false);
     setAppliedOnly(false);
     setHideApplied(false);
@@ -890,28 +884,8 @@ export function RadarClient() {
               })}
             </div>
 
-            <div className="flex flex-wrap items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => setOptOnly((v) => !v)}
-                title="Roles without citizenship/no-sponsorship restrictions that are H-1B, OPT, New Grad, or Internship friendly"
-                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition ${
-                  optOnly
-                    ? "border-cyan-300 bg-cyan-50 text-cyan-900"
-                    : "border-zinc-200 bg-white text-zinc-600 hover:border-zinc-400 hover:text-zinc-950"
-                }`}
-              >
-                <Briefcase className="h-3.5 w-3.5" />
-                OPT / Intern Friendly
-                {typeof data?.stats.optFriendlyCount === "number" &&
-                data.stats.optFriendlyCount > 0 ? (
-                  <span className="opacity-70 font-mono text-[10px]">
-                    ({data.stats.optFriendlyCount})
-                  </span>
-                ) : null}
-              </button>
-
-              {appliedCount > 0 && !appliedOnly && (
+            {appliedCount > 0 && !appliedOnly && (
+              <div className="flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
                   onClick={() => setHideApplied((v) => !v)}
@@ -924,8 +898,8 @@ export function RadarClient() {
                   <EyeOff className="h-3.5 w-3.5" />
                   Hide Applied
                 </button>
-              )}
-            </div>
+              </div>
+            )}
           </div>
 
           {/* Stages + Fresh <24h */}
@@ -1141,11 +1115,6 @@ export function RadarClient() {
                           {job.startup.h1bVerified && (
                             <span className="inline-flex items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[11px] font-medium text-sky-700">
                               <ShieldCheck className="h-3 w-3" /> H-1B Verified Sponsor
-                            </span>
-                          )}
-                          {job.optFriendly && !job.requiresUsCitizenship && (
-                            <span className="rounded-full border border-cyan-200 bg-cyan-50 px-2 py-0.5 text-[11px] font-medium text-cyan-800">
-                              OPT / Intern Friendly
                             </span>
                           )}
                           {isApplied && (
@@ -1524,11 +1493,6 @@ function JobCard({
             {job.startup.h1bVerified && (
               <span className="inline-flex items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[11px] font-medium text-sky-700">
                 <ShieldCheck className="h-3 w-3" /> H-1B Verified Sponsor
-              </span>
-            )}
-            {job.optFriendly && !job.requiresUsCitizenship && (
-              <span className="rounded-full border border-cyan-200 bg-cyan-50 px-2 py-0.5 text-[11px] font-medium text-cyan-800">
-                OPT / Intern Friendly
               </span>
             )}
             {job.isFresh24h && (
