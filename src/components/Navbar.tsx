@@ -70,11 +70,8 @@ export function Navbar() {
             <Link href="/#how-it-works" className="hover:text-zinc-950 transition">
               How it works
             </Link>
-            <Link href="/radar?level=intern" className="hover:text-zinc-950 transition">
-              Interns &amp; New Grad
-            </Link>
-            <Link href="/radar?opt=1&h1b=1" className="hover:text-zinc-950 transition">
-              OPT / H-1B
+            <Link href="/radar?h1b=1" className="hover:text-zinc-950 transition">
+              H-1B Roles
             </Link>
             <Link href="/#pricing" className="hover:text-zinc-950 transition">
               Pricing

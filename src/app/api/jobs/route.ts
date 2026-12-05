@@ -73,7 +73,12 @@ export async function GET(req: NextRequest) {
       syncedAt,
     });
 
-    // Serve from Netlify Edge CDN for 5 minutes (cuts serverless function credit burn by ~95%)
+    // Serve from Netlify Edge CDN for 5 minutes, keyed by ALL filter query params
+    // so changing fn/q/stage/sector/workMode/h1b/fresh/offset always returns exact filtered results.
+    response.headers.set(
+      "Netlify-Vary",
+      "query=fn|q|stage|sector|workMode|h1b|opt|level|fresh|limit|offset|refresh"
+    );
     if (!refresh) {
       response.headers.set(
         "Cache-Control",

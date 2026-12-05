@@ -27,12 +27,12 @@ export const metadata: Metadata = {
     "Live Sales, GTM, Product, Growth, Ops & Chief of Staff roles scraped across 200+ US startup portals every 30 minutes with Founder/VP contacts and instant Direct Pitch templates.",
   icons: {
     icon: [
-      { url: "/favicon.ico?v=3", sizes: "any" },
-      { url: "/icon.svg?v=3", type: "image/svg+xml" },
-      { url: "/sente-icon.png?v=3", sizes: "256x256", type: "image/png" },
+      { url: "/sente-favicon-v4.png", sizes: "256x256", type: "image/png" },
+      { url: "/icon.svg?v=4", type: "image/svg+xml" },
+      { url: "/favicon.ico?v=4", sizes: "any" },
     ],
-    shortcut: ["/favicon.ico?v=3"],
-    apple: [{ url: "/apple-icon.png?v=3", sizes: "180x180", type: "image/png" }],
+    shortcut: ["/sente-favicon-v4.png"],
+    apple: [{ url: "/apple-icon.png?v=4", sizes: "180x180", type: "image/png" }],
   },
   keywords: [
     "non-engineering startup jobs",

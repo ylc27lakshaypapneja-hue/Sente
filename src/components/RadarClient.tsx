@@ -556,35 +556,51 @@ export function RadarClient() {
   );
   const lockedFeedCount = Math.max(0, totalFeedAvailable - FREE_FEED_PREVIEW_COUNT);
 
-  // Auto-open the mandatory Sign In modal once the user scrolls down to the locked feed gate
+  // Auto-open the mandatory Sign In popup on the first scroll down for logged-out visitors
   useEffect(() => {
     if (!authReady || userEmail || !isFeedGated || loading || appliedOnly || matchResult) {
       return;
     }
+
+    const triggerPopup = () => {
+      if (
+        !scrollPromptTriggeredRef.current &&
+        !authOpen &&
+        !selectedJob &&
+        !resumeOpen &&
+        !alertOpen
+      ) {
+        scrollPromptTriggeredRef.current = true;
+        setAuthOpen(true);
+      }
+    };
+
+    const handleScroll = () => {
+      if (window.scrollY > 140) {
+        triggerPopup();
+      }
+    };
+
+    window.addEventListener("scroll", handleScroll, { passive: true });
+
     const target = scrollGateRef.current;
-    if (!target || typeof IntersectionObserver === "undefined") return;
+    let observer: IntersectionObserver | null = null;
+    if (target && typeof IntersectionObserver !== "undefined") {
+      observer = new IntersectionObserver(
+        (entries) => {
+          if (entries[0]?.isIntersecting && window.scrollY > 80) {
+            triggerPopup();
+          }
+        },
+        { threshold: 0.15 }
+      );
+      observer.observe(target);
+    }
 
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const entry = entries[0];
-        if (
-          entry?.isIntersecting &&
-          window.scrollY > 120 &&
-          !scrollPromptTriggeredRef.current &&
-          !authOpen &&
-          !selectedJob &&
-          !resumeOpen &&
-          !alertOpen
-        ) {
-          scrollPromptTriggeredRef.current = true;
-          setAuthOpen(true);
-        }
-      },
-      { threshold: 0.25 }
-    );
-
-    observer.observe(target);
-    return () => observer.disconnect();
+    return () => {
+      window.removeEventListener("scroll", handleScroll);
+      observer?.disconnect();
+    };
   }, [
     authReady,
     userEmail,
@@ -633,7 +649,7 @@ export function RadarClient() {
                 </span>{" "}
                 <span className="text-zinc-500">
                   Unlock 30-min alerts, direct Founder/VP contact lookup &amp; unlimited AI pitches
-                  for US, New Grad &amp; F-1 OPT/H-1B searches.
+                  for non-engineering US startup searches.
                 </span>
               </div>
             </div>
