@@ -102,12 +102,21 @@ function inferWorkMode(location: string, isRemoteFlag?: boolean, workplaceType?:
   return "Onsite";
 }
 
-function isUsFriendlyLocation(location: string, workMode: WorkMode): boolean {
+const MAX_ROLE_AGE_HOURS = 45 * 24; // Strictly exclude any role older than 45 days
+
+function isUsFriendlyLocation(location: string, workMode: WorkMode, title = ""): boolean {
   const loc = location.toLowerCase();
-  if (!loc || loc.includes("united states") || loc.includes("usa") || loc.includes("us ") || loc.endsWith(", us") || loc.includes("u.s.")) {
-    return true;
-  }
+  const titleLower = title.toLowerCase();
+
+  // Strictly exclude non-US regions/countries in either location or title
+  const nonUsPattern =
+    /\b(uk|united kingdom|london|europe|emea|apac|india|bengaluru|bangalore|mumbai|delhi|hyderabad|singapore|berlin|munich|germany|paris|france|tokyo|japan|seoul|korea|sydney|melbourne|australia|anz|new zealand|dubai|uae|united arab emirates|turkey|istanbul|brazil|sao paulo|latam|mexico|argentina|colombia|canada|toronto|vancouver|montreal|spain|madrid|barcelona|italy|milan|netherlands|amsterdam|sweden|stockholm|ireland|dublin|israel|tel aviv|china|shanghai|beijing|hong kong|taiwan|poland|warsaw|switzerland|zurich|mena|middle east|dach|nordics|benelux|south africa|nigeria|kenya|philippines|manila)\b/i;
+
+  // If location explicitly mentions US/a US city, keep it unless title explicitly targets a foreign market
   const usMarkers = [
+    "united states",
+    "usa",
+    "u.s.",
     "san francisco",
     "new york",
     "nyc",
@@ -134,13 +143,23 @@ function isUsFriendlyLocation(location: string, workMode: WorkMode): boolean {
     ", co",
     ", fl",
     ", dc",
+    ", ga",
+    ", pa",
+    ", nc",
+    ", va",
+    ", nj",
     "north america",
     "americas",
   ];
-  if (usMarkers.some((m) => loc.includes(m))) return true;
-  if (workMode === "Remote" && !/(uk|london|europe|emea|apac|india|singapore|berlin|paris|tokyo|sydney|germany|france)/i.test(loc)) {
-    return true;
-  }
+
+  if (nonUsPattern.test(titleLower)) return false;
+
+  const hasUsMarker =
+    usMarkers.some((m) => loc.includes(m)) || /\bus\b/i.test(loc);
+
+  if (hasUsMarker) return true;
+  if (nonUsPattern.test(loc)) return false;
+  if (workMode === "Remote" && (!loc || loc === "remote")) return true;
   return false;
 }
 
@@ -267,10 +286,11 @@ async function fetchAshbyJobs(startup: StartupProfile): Promise<JobOpportunity[]
   for (const job of rawJobs) {
     const location = job.location || "United States";
     const workMode = inferWorkMode(location, Boolean(job.isRemote), job.workplaceType);
-    if (!isUsFriendlyLocation(location, workMode)) continue;
+    if (!isUsFriendlyLocation(location, workMode, job.title)) continue;
 
     const postedAt = job.publishedAt || new Date().toISOString();
     const hoursAgo = computeHoursAgo(postedAt);
+    if (hoursAgo > MAX_ROLE_AGE_HOURS) continue;
     const department = job.department || job.team || "General";
     if (isEngineeringRole(job.title, department)) continue;
 
@@ -339,10 +359,11 @@ async function fetchGreenhouseJobs(startup: StartupProfile): Promise<JobOpportun
   for (const job of rawJobs) {
     const location = job.location?.name || "United States";
     const workMode = inferWorkMode(location);
-    if (!isUsFriendlyLocation(location, workMode)) continue;
+    if (!isUsFriendlyLocation(location, workMode, job.title)) continue;
 
     const postedAt = job.updated_at || job.first_published || new Date().toISOString();
     const hoursAgo = computeHoursAgo(postedAt);
+    if (hoursAgo > MAX_ROLE_AGE_HOURS) continue;
     const department = job.departments?.[0]?.name || "General";
     if (isEngineeringRole(job.title, department)) continue;
 
@@ -385,10 +406,11 @@ async function fetchLeverJobs(startup: StartupProfile): Promise<JobOpportunity[]
   for (const job of rawJobs) {
     const location = job.categories?.location || "United States";
     const workMode = inferWorkMode(location, false, job.workplaceType);
-    if (!isUsFriendlyLocation(location, workMode)) continue;
+    if (!isUsFriendlyLocation(location, workMode, job.text)) continue;
 
     const postedAt = job.createdAt ? new Date(job.createdAt).toISOString() : new Date().toISOString();
     const hoursAgo = computeHoursAgo(postedAt);
+    if (hoursAgo > MAX_ROLE_AGE_HOURS) continue;
     const department = job.categories?.team || job.categories?.department || "General";
     if (isEngineeringRole(job.text, department)) continue;
 

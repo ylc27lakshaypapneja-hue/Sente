@@ -630,6 +630,17 @@ export function RadarClient() {
                           <Clock className="h-3 w-3 text-zinc-400" />
                           {formatAddedAt(job.postedAt)} ({formatAge(job.hoursAgo)})
                         </span>
+                        <span>·</span>
+                        <a
+                          href={job.applyUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={(e) => e.stopPropagation()}
+                          className="inline-flex items-center gap-1 font-mono text-[11px] font-medium text-zinc-700 underline decoration-zinc-300 underline-offset-2 hover:text-zinc-950"
+                        >
+                          Source: {job.sourceName}
+                          <ExternalLink className="h-2.5 w-2.5" />
+                        </a>
                       </div>
                     </div>
 
