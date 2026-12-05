@@ -736,6 +736,11 @@ export function RadarClient() {
             >
               <Bell className="h-3.5 w-3.5" />
               Save as 30-Min Alert
+              {userPlan === "free" && (
+                <span className="rounded-full bg-amber-400/20 px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-wider text-amber-300">
+                  Pro
+                </span>
+              )}
             </button>
           </div>
         </div>
@@ -1373,10 +1378,15 @@ export function RadarClient() {
           userEmail={userEmail}
         />
 
-        {/* 30-Min Alert Modal */}
+        {/* 30-Min Alert Modal (Pro / Sprint paid feature) */}
         <AlertModal
           open={alertOpen}
           onClose={() => setAlertOpen(false)}
+          userPlan={userPlan}
+          userEmail={userEmail}
+          checkoutPlan={checkoutPlan}
+          onStartCheckout={(plan) => void startCheckout(plan)}
+          onOpenAuth={() => setAuthOpen(true)}
           activeFilters={{ stage, sector, workMode, h1bOnly, query }}
         />
 

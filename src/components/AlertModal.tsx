@@ -2,12 +2,17 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, Bell, CheckCircle2, Loader2, Sparkles, Trash2, X, Zap } from "lucide-react";
+import { ArrowRight, Bell, CheckCircle2, Crown, Loader2, Lock, Sparkles, Trash2, X, Zap } from "lucide-react";
 import { AlertWatcher, FundingStage, WorkMode } from "@/lib/types";
 
 interface AlertModalProps {
   open: boolean;
   onClose: () => void;
+  userPlan?: "free" | "pro" | "sprint";
+  userEmail?: string | null;
+  checkoutPlan?: "pro" | "sprint" | null;
+  onStartCheckout?: (plan: "pro" | "sprint") => void;
+  onOpenAuth?: () => void;
   activeFilters: {
     stage: string;
     sector: string;
@@ -17,7 +22,16 @@ interface AlertModalProps {
   };
 }
 
-export function AlertModal({ open, onClose, activeFilters }: AlertModalProps) {
+export function AlertModal({
+  open,
+  onClose,
+  userPlan = "free",
+  userEmail = null,
+  checkoutPlan = null,
+  onStartCheckout,
+  onOpenAuth,
+  activeFilters,
+}: AlertModalProps) {
   if (!open) return null;
 
   const filterKey = `${activeFilters.stage}|${activeFilters.sector}|${activeFilters.workMode}|${activeFilters.h1bOnly}|${activeFilters.query}`;
@@ -26,6 +40,11 @@ export function AlertModal({ open, onClose, activeFilters }: AlertModalProps) {
     <AlertModalContent
       key={filterKey}
       onClose={onClose}
+      userPlan={userPlan}
+      userEmail={userEmail}
+      checkoutPlan={checkoutPlan}
+      onStartCheckout={onStartCheckout}
+      onOpenAuth={onOpenAuth}
       activeFilters={activeFilters}
     />
   );
@@ -33,12 +52,23 @@ export function AlertModal({ open, onClose, activeFilters }: AlertModalProps) {
 
 function AlertModalContent({
   onClose,
+  userPlan,
+  userEmail,
+  checkoutPlan,
+  onStartCheckout,
+  onOpenAuth,
   activeFilters,
 }: {
   onClose: () => void;
+  userPlan: "free" | "pro" | "sprint";
+  userEmail: string | null;
+  checkoutPlan: "pro" | "sprint" | null;
+  onStartCheckout?: (plan: "pro" | "sprint") => void;
+  onOpenAuth?: () => void;
   activeFilters: AlertModalProps["activeFilters"];
 }) {
-  const [email, setEmail] = useState("");
+  const isPaid = userPlan === "pro" || userPlan === "sprint";
+  const [email, setEmail] = useState(userEmail || "");
   const [channel, setChannel] = useState<"email" | "slack" | "whatsapp">("email");
   const [webhookOrHandle, setWebhookOrHandle] = useState("");
   const [roleKeywords, setRoleKeywords] = useState(activeFilters.query);
@@ -49,6 +79,7 @@ function AlertModalContent({
   const [justCreated, setJustCreated] = useState<AlertWatcher | null>(null);
 
   useEffect(() => {
+    if (!isPaid) return;
     let active = true;
     const load = async () => {
       try {
@@ -65,7 +96,7 @@ function AlertModalContent({
     return () => {
       active = false;
     };
-  }, []);
+  }, [isPaid]);
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
@@ -125,8 +156,8 @@ function AlertModalContent({
               Get alerted within 30 mins of a new role
             </h2>
             <p className="mt-1 text-xs text-zinc-500">
-              We monitor 200+ job portals &amp; startup career pages for non-engineering, intern,
-              new-grad, and H-1B-friendly roles before LinkedIn catches up.
+              We monitor 200+ job portals &amp; startup career pages for non-engineering and H-1B
+              sponsoring roles before LinkedIn catches up.
             </p>
           </div>
           <button
@@ -156,6 +187,80 @@ function AlertModalContent({
           )}
         </div>
 
+        {!isPaid ? (
+          <div className="mt-5 rounded-2xl border-2 border-zinc-950 bg-zinc-50/70 p-5 text-center">
+            <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-full bg-zinc-950 text-white">
+              <Lock className="h-4 w-4" />
+            </div>
+            <div className="mt-3 inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-amber-800">
+              <Crown className="h-3 w-3" /> Pro / Sprint Plan Feature
+            </div>
+            <h3 className="mt-2 font-serif text-2xl text-zinc-950">
+              Upgrade to activate 30-minute alerts
+            </h3>
+            <p className="mx-auto mt-1.5 max-w-sm text-xs leading-relaxed text-zinc-600">
+              Automated 30-minute Email &amp; Slack watchers are included in{" "}
+              <strong className="text-zinc-900">First-Mover Pro ($19/mo)</strong> and the{" "}
+              <strong className="text-zinc-900">60-Day Sprint Pass ($49 one-time)</strong>.
+            </p>
+
+            <div className="mt-4 flex flex-col gap-2">
+              {onStartCheckout ? (
+                <>
+                  <button
+                    type="button"
+                    disabled={checkoutPlan !== null}
+                    onClick={() => onStartCheckout("pro")}
+                    className="flex w-full items-center justify-center gap-2 rounded-full bg-zinc-950 py-2.5 text-xs font-semibold text-white transition hover:bg-zinc-800 disabled:opacity-60"
+                  >
+                    {checkoutPlan === "pro" ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Crown className="h-3.5 w-3.5 text-amber-300" />
+                    )}
+                    Upgrade to Pro — $19/mo →
+                  </button>
+                  <button
+                    type="button"
+                    disabled={checkoutPlan !== null}
+                    onClick={() => onStartCheckout("sprint")}
+                    className="flex w-full items-center justify-center gap-2 rounded-full border border-zinc-300 bg-white py-2.5 text-xs font-semibold text-zinc-900 transition hover:border-zinc-950 disabled:opacity-60"
+                  >
+                    {checkoutPlan === "sprint" ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : null}
+                    60-Day Sprint Pass — $49 one-time
+                  </button>
+                </>
+              ) : (
+                <Link
+                  href="/#pricing"
+                  onClick={onClose}
+                  className="flex w-full items-center justify-center gap-2 rounded-full bg-zinc-950 py-2.5 text-xs font-semibold text-white transition hover:bg-zinc-800"
+                >
+                  View Pro &amp; Sprint Plans
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </Link>
+              )}
+            </div>
+
+            {!userEmail && onOpenAuth && (
+              <p className="mt-3 text-[11px] text-zinc-500">
+                Already on Pro or Sprint?{" "}
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenAuth();
+                  }}
+                  className="font-medium text-zinc-800 underline underline-offset-2 hover:text-zinc-950"
+                >
+                  Sign in with email
+                </button>
+              </p>
+            )}
+          </div>
+        ) : (
         <form onSubmit={handleCreate} className="mt-5 space-y-3">
           <div>
             <label className="block text-xs font-medium text-zinc-700">
@@ -271,8 +376,9 @@ function AlertModalContent({
             Activate 30-Minute Speed Alert
           </button>
         </form>
+        )}
 
-        {watchers.length > 0 && (
+        {isPaid && watchers.length > 0 && (
           <div className="mt-5 border-t border-zinc-200 pt-4">
             <div className="font-mono text-[11px] uppercase tracking-wider text-zinc-400">
               Your Active Watchers ({watchers.length})
