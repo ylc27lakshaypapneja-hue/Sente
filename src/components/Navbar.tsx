@@ -3,26 +3,37 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ArrowRight, LogOut, User } from "lucide-react";
+import { ArrowRight, Crown, LogOut, User } from "lucide-react";
 import { getSupabaseBrowser } from "@/lib/supabase-browser";
 import { AuthModal } from "./AuthModal";
+
+type UserPlan = "free" | "pro" | "sprint";
 
 export function Navbar() {
   const pathname = usePathname();
   const isRadar = pathname?.startsWith("/radar");
   const [userEmail, setUserEmail] = useState<string | null>(null);
+  const [userPlan, setUserPlan] = useState<UserPlan>("free");
   const [authOpen, setAuthOpen] = useState(false);
 
   useEffect(() => {
     const supabase = getSupabaseBrowser();
     if (!supabase) return;
 
-    supabase.auth.getUser().then(({ data }) => {
-      setUserEmail(data.user?.email ?? null);
-    });
+    function syncUser(user: { email?: string; user_metadata?: Record<string, unknown> } | null) {
+      setUserEmail(user?.email ?? null);
+      const metaPlan = String(user?.user_metadata?.plan || "").toLowerCase();
+      if (metaPlan === "pro" || metaPlan === "sprint") {
+        setUserPlan(metaPlan);
+      } else {
+        setUserPlan("free");
+      }
+    }
+
+    supabase.auth.getUser().then(({ data }) => syncUser(data.user));
 
     const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => {
-      setUserEmail(session?.user?.email ?? null);
+      syncUser(session?.user ?? null);
     });
 
     return () => {
@@ -35,6 +46,7 @@ export function Navbar() {
     if (!supabase) return;
     await supabase.auth.signOut();
     setUserEmail(null);
+    setUserPlan("free");
   }
 
   return (
@@ -83,13 +95,27 @@ export function Navbar() {
 
             {userEmail ? (
               <div className="inline-flex items-center gap-1.5 rounded-full border border-zinc-200 bg-zinc-50 px-3 py-1.5 text-xs text-zinc-700">
-                <User className="h-3.5 w-3.5 text-emerald-600" />
-                <span className="hidden sm:inline max-w-[130px] truncate">{userEmail}</span>
+                <User className="h-3.5 w-3.5 text-zinc-500" />
+                <span className="hidden sm:inline max-w-[120px] truncate">{userEmail}</span>
+                {userPlan === "free" ? (
+                  <Link
+                    href="/#pricing"
+                    title="Upgrade to Pro"
+                    className="rounded-full border border-zinc-300 bg-white px-2 py-0.5 font-mono text-[10px] font-medium text-zinc-600 hover:border-zinc-950 hover:text-zinc-950"
+                  >
+                    Free
+                  </Link>
+                ) : (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-600 px-2 py-0.5 font-mono text-[10px] font-semibold text-white">
+                    <Crown className="h-2.5 w-2.5" />
+                    {userPlan === "sprint" ? "Sprint" : "Pro"}
+                  </span>
+                )}
                 <button
                   type="button"
                   onClick={handleSignOut}
                   title="Sign out"
-                  className="ml-1 text-zinc-400 hover:text-zinc-900"
+                  className="ml-0.5 text-zinc-400 hover:text-zinc-900"
                 >
                   <LogOut className="h-3.5 w-3.5" />
                 </button>

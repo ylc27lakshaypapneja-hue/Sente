@@ -115,12 +115,23 @@ export function RadarClient() {
   useEffect(() => {
     const supabase = getSupabaseBrowser();
     if (!supabase) return;
-    supabase.auth.getUser().then(({ data: u }) => setUserEmail(u.user?.email ?? null));
+    supabase.auth.getUser().then(({ data: u }) => {
+      setUserEmail(u.user?.email ?? null);
+      // If returning from a succeeded Dodo checkout, mark profile plan as Pro / Sprint
+      if (
+        u.user &&
+        searchParams.get("upgraded") === "1" &&
+        searchParams.get("status") !== "failed"
+      ) {
+        const plan = searchParams.get("plan") === "sprint" ? "sprint" : "pro";
+        void supabase.auth.updateUser({ data: { plan } });
+      }
+    });
     const { data: sub } = supabase.auth.onAuthStateChange((_ev, session) => {
       setUserEmail(session?.user?.email ?? null);
     });
     return () => sub.subscription.unsubscribe();
-  }, []);
+  }, [searchParams]);
 
   const runProfileMatch = useCallback(async (profileText: string, linkedinUrl: string) => {
     if (!profileText && !linkedinUrl) return;
